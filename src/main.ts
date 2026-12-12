@@ -467,9 +467,10 @@ async function cargar(): Promise<void> {
 
 async function refrescarCatalogo(): Promise<void> {
   try {
-    estado.catalogo = await api.getCatalog(true);
+    const respuesta = await api.getCatalog(true);
+    estado.catalogo = respuesta;
     estado.error = null;
-    toast(t("catalog_updated"), "ok");
+    toast(respuesta.offline ? t("offline_banner") : t("catalog_updated"), respuesta.offline ? "info" : "ok");
   } catch (e) {
     estado.error = errorTexto(e);
     toast(t("catalog_error", { error: estado.error }), "error");
@@ -487,7 +488,8 @@ async function actualizarInstalados(): Promise<void> {
 
 async function instalar(item: ItemCatalogo, confirmScripts = false, silencioso = false): Promise<void> {
   const yaEstaba = !!estado.instalados[item.id];
-  if (item.install_type === "script" && !confirmScripts) {
+  const necesitaConfirmar = item.install_type === "script" || (item.scripts?.length ?? 0) > 0;
+  if (necesitaConfirmar && !confirmScripts) {
     estado.confirmacion = {
       titulo: t("confirm_script_title"),
       texto: t("confirm_script_text", { name: item.name }),
@@ -567,13 +569,20 @@ function pedirDesinstalar(item: ItemCatalogo): void {
 function actualizarTodo(): void {
   const lista = actualizaciones();
   if (!lista.length) return;
+  const conScripts = lista.filter(
+    (i) => i.install_type === "script" || (i.scripts?.length ?? 0) > 0,
+  );
   estado.confirmacion = {
     titulo: t("confirm_update_all_title", { n: lista.length }),
     texto: t("confirm_update_all_text"),
+    detalle: conScripts.length
+      ? t("confirm_script_text", { name: conScripts.map((i) => i.name).join(", ") })
+      : undefined,
     boton: t("confirm_update_all_button"),
     alConfirmar: async () => {
       for (const item of lista) {
-        await instalar(item, true, true);
+        const ejecutaScripts = conScripts.some((i) => i.id === item.id);
+        await instalar(item, ejecutaScripts, true);
       }
       toast(t("catalog_updated"), "ok");
     },

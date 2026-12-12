@@ -1,5 +1,12 @@
 // Punto de entrada de la aplicación Tauri.
-// En la etapa 1 solo abre la ventana; las etapas 2 y 3 agregan los comandos.
+
+mod catalog;
+mod commands;
+mod install;
+mod paths;
+mod settings;
+
+use commands::Launcher;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -8,6 +15,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Launcher::new())
+        .invoke_handler(tauri::generate_handler![
+            commands::get_catalog,
+            commands::get_installed,
+            commands::install_item,
+            commands::uninstall_item,
+            commands::launch_item,
+            commands::open_item_folder,
+            commands::open_apps_folder,
+            commands::get_settings,
+            commands::save_settings,
+            commands::get_app_info,
+        ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Laucraft");
 }

@@ -22,3 +22,7 @@ fixtures/catalog.unsigned.json
 fixtures/catalog.json
 fixtures/catalog.json.sig
 
+
+# Copias de catálogo usadas en pruebas locales.
+fixtures/catalog-v1.0.json
+fixtures/catalog-v1.0.json.sig
