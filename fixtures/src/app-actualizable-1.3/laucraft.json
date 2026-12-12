@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "app-actualizable",
+  "name": "App Actualizable",
+  "description": "Herramienta de prueba para comprobar el aviso y la instalación de actualizaciones.",
+  "category": "herramienta",
+  "version": "1.3.0",
+  "install_type": "zip",
+  "launch": "AppActualizable.bat",
+  "requirements": ["Windows 10 u 11"],
+  "changelog": "- Suma una línea más a NOVEDADES.txt.\n- Actualiza el mensaje de la ventana a la versión 1.3.0.",
+  "author": "Equipo Laucraft"
+}

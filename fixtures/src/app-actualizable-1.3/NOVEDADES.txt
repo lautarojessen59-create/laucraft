@@ -1,0 +1,8 @@
+App Actualizable 1.3.0
+======================
+
+Cambios de esta version:
+
+- Prueba el aviso de actualizacion dentro del launcher.
+- Suma una linea nueva a este archivo.
+- Actualiza el mensaje de la ventana de bienvenida.
