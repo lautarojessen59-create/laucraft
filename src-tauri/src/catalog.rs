@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use crate::paths;
 
-/// En la etapa 4 se reemplaza CHANGE_ME por la cuenta real.
+/// Catálogo oficial publicado en el repositorio `laucraft-catalog`.
 pub const DEFAULT_CATALOG_URL: &str =
-    "https://raw.githubusercontent.com/CHANGE_ME/laucraft-catalog/main/catalog.json";
+    "https://raw.githubusercontent.com/lautarojessen59-create/laucraft-catalog/main/catalog.json";
 
 const PUBLIC_KEY_B64: &str = include_str!("../catalog_pubkey.txt");
 const MAX_CATALOG_BYTES: usize = 8 * 1024 * 1024;

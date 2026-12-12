@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "config-equipo",
+  "name": "Config Equipo",
+  "description": "Configuración compartida de ejemplo, sin ejecutable.",
+  "category": "config",
+  "version": "1.0.0",
+  "install_type": "config",
+  "requirements": [],
+  "changelog": "- Configuración inicial del equipo.",
+  "author": "Equipo Laucraft"
+}

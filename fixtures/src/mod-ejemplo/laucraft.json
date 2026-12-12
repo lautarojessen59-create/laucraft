@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "mod-ejemplo",
+  "name": "Mod Ejemplo",
+  "description": "Mod de muestra con archivos de configuración y una guía corta.",
+  "category": "mod",
+  "version": "1.0.0",
+  "install_type": "zip",
+  "requirements": ["El juego base instalado"],
+  "changelog": "- Agrega una configuración de ejemplo.\n- Incluye LEEME.txt con instrucciones.",
+  "author": "Equipo Laucraft"
+}

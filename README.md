@@ -26,6 +26,7 @@ npm run build        # comprueba tipos y compila el frontend
 npx tauri dev        # aplicación de escritorio en modo desarrollo
 npx tauri build      # instalador NSIS de Windows
 npm run test:publish # pruebas del empaquetado y la firma del catálogo
+npm run fixtures     # regenera el catálogo local (requiere LAUCRAFT_CATALOG_KEY)
 ```
 
 ## Publicar un proyecto

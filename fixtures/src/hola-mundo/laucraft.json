@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "hola-mundo",
+  "name": "Hola Mundo",
+  "description": "App de prueba mínima para validar el circuito de instalación y apertura.",
+  "category": "app",
+  "version": "1.0.0",
+  "install_type": "zip",
+  "launch": "HolaMundo.bat",
+  "requirements": ["Windows 10 u 11", "Sin permisos de administrador"],
+  "changelog": "- Primera versión de prueba.\n- Abre una ventana con un saludo.",
+  "author": "Equipo Laucraft"
+}

@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "laucraft": "node tools/laucraft.mjs",
-    "test:publish": "node --test tools/laucraft.test.mjs"
+    "test:publish": "node --test tools/laucraft.test.mjs",
+    "fixtures": "node fixtures/build-fixtures.mjs"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.0.0",

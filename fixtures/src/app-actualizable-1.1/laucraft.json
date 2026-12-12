@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "app-actualizable",
+  "name": "App Actualizable",
+  "description": "Herramienta de prueba que ya tiene una versión nueva publicada.",
+  "category": "herramienta",
+  "version": "1.1.0",
+  "install_type": "zip",
+  "launch": "AppActualizable.bat",
+  "requirements": ["Windows 10 u 11"],
+  "changelog": "- Corrige el cierre inesperado.\n- Agrega un parámetro de ejemplo.",
+  "author": "Equipo Laucraft"
+}
