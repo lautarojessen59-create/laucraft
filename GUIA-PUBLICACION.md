@@ -59,6 +59,34 @@ acepta `zip`, `script`, `config` o `installer`.
 - `exclude`: rutas o patrones que no querés meter en el ZIP.
 - No pongas `download`, `sha256`, `size` ni `updated_at`: los calcula la publicación.
 
+## Iconos de proyecto (obligatorio para proyectos nuevos)
+
+Todo proyecto que se agregue al catálogo tiene que traer su propio icono antes de
+publicarse. No se aceptan proyectos nuevos con el icono de letra por defecto.
+
+- Formato: PNG cuadrado, 256 x 256 px exportado desde un original de 1024 x 1024.
+- Estilo: flat minimalista, formas geométricas simples, sin texto, sin letras, sin
+  números, sin sombras, sin degradados y sin volumen.
+- Paleta: fondo `#0f1410`, trazos en verde lima `#b7f03c` y blanco hueso `#f2f0e6`.
+- Símbolo: uno solo, centrado, legible a 48 px y con aire alrededor.
+- Archivo: `icons/<id>.png` dentro del repositorio del catálogo, donde `<id>` es el
+  mismo `id` del `laucraft.json`.
+- URL para el manifiesto:
+  `https://raw.githubusercontent.com/lautarojessen59-create/laucraft-catalog/main/icons/<id>.png`
+
+Prompt base para generar el icono (cambiar solo el nombre y el símbolo):
+
+```text
+Generá un ícono de aplicación cuadrado, estilo flat minimalista, para <NOMBRE>:
+<QUÉ HACE EN UNA FRASE>. Símbolo central: <SÍMBOLO ÚNICO>. Paleta: fondo negro
+carbón #0f1410, trazos en verde lima #b7f03c y blanco hueso #f2f0e6. Formas
+geométricas simples, líneas gruesas, bordes redondeados, centrado, mucho aire,
+sin texto, sin letras, sin sombras, sin degradados, sin volumen. Cuadrado 1024x1024.
+```
+
+Después se recorta a 256 px, se guarda como `icons/<id>.png`, se sube al repositorio
+del catálogo y se re-firma el catálogo aunque solo cambie el icono.
+
 ## Qué incluye el ZIP
 
 Se incluye todo el contenido de la carpeta, salvo:
