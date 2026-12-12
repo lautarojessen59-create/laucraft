@@ -1,0 +1,24 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+*.log
+.env
+.env.*
+keys/
+*.key
+*.pem
+catalog-work/
+.vite/
+.DS_Store
+Thumbs.db
+
+# Material de estudio de la referencia: no se publica.
+referencia-artcraft/
+
+# Artefactos de prueba generados.
+fixtures/packages/
+fixtures/catalog.unsigned.json
+fixtures/catalog.json
+fixtures/catalog.json.sig
+

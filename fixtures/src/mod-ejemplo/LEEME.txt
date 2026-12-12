@@ -1,0 +1,9 @@
+Mod Ejemplo
+===========
+
+Paquete de prueba sin ejecutable. Launcraft lo instala como mod y ofrece
+abrir la carpeta para revisar los archivos.
+
+Contenido:
+- config/ejemplo.ini
+- docs/instalacion.txt

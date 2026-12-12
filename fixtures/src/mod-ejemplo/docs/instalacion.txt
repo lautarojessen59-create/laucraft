@@ -1,0 +1,5 @@
+Instalacion
+===========
+
+1. Copia la carpeta config/ dentro de la carpeta del juego.
+2. Abre el juego y comprueba que el mod aparece activo.

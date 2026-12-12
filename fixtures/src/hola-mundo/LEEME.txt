@@ -1,0 +1,7 @@
+Hola mundo
+==========
+
+Este paquete de prueba lo usa Laucraft para comprobar el circuito completo:
+descarga, verificacion SHA-256, extraccion y apertura.
+
+Si ves una ventana con un saludo, todo funciona.

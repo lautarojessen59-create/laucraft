@@ -1,0 +1,5 @@
+Config Equipo
+=============
+
+Configuracion de ejemplo para comprobar la categoria "config".
+No incluye ejecutable: Laucraft ofrece abrir la carpeta instalada.
