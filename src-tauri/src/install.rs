@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_opener::OpenerExt;
@@ -26,9 +27,21 @@ pub struct Instalado {
     pub install_type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<String>,
+    /// Versión conservada en `previous/<id>` para poder volver atrás.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_path: Option<String>,
 }
 
 pub type MapaInstalados = BTreeMap<String, Instalado>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Proceso {
+    pub pid: u32,
+    pub name: String,
+    pub path: String,
+}
 
 #[derive(Debug, Clone, Serialize)]
 struct Trabajo {
@@ -80,10 +93,11 @@ pub async fn instalar(
     app: &AppHandle,
     cliente: &reqwest::Client,
     id: &str,
+    version: Option<&str>,
     confirmar_scripts: bool,
 ) -> Result<(), String> {
     emitir(app, id, "starting", 0.02, "Preparando…");
-    let resultado = instalar_pasos(app, cliente, id, confirmar_scripts).await;
+    let resultado = instalar_pasos(app, cliente, id, version, confirmar_scripts).await;
     limpiar_descargas(id);
     match &resultado {
         Ok(()) => emitir(app, id, "done", 1.0, "Listo"),
@@ -96,10 +110,17 @@ async fn instalar_pasos(
     app: &AppHandle,
     cliente: &reqwest::Client,
     id: &str,
+    version: Option<&str>,
     confirmar_scripts: bool,
 ) -> Result<(), String> {
-    let item = catalog::item_para_instalar(cliente, id).await?;
+    let item = catalog::item_para_instalar(cliente, id, version).await?;
 
+    if item.install_type == "installer" {
+        return Err(
+            "Este proyecto se distribuye como instalador externo y Laucraft todavía no lo ejecuta. Pedile al autor que lo publique como ZIP."
+                .to_string(),
+        );
+    }
     if !item.scripts.is_empty() && !confirmar_scripts {
         return Err("Este proyecto incluye scripts. Confirmá su ejecución para instalarlo.".to_string());
     }
@@ -130,19 +151,37 @@ async fn instalar_pasos(
         .await
         .map_err(|e| format!("La extracción se interrumpió: {e}"))??;
 
+    // Si la app está abierta, no se toca ningún archivo: se avisa y el usuario
+    // decide cerrarla. El frontend reconoce el prefijo EN_USO:.
+    let en_uso = procesos_de_item(id)?;
+    if !en_uso.is_empty() {
+        let _ = std::fs::remove_dir_all(&staging);
+        let nombres = en_uso
+            .iter()
+            .map(|p| p.name.clone())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!("EN_USO:{nombres}"));
+    }
+
     emitir(app, id, "installing", 0.88, "Instalando…");
     let destino = if item.install_type == "config" {
         paths::configs_dir().join(&item.id)
     } else {
         paths::apps_dir().join(&item.id)
     };
-    let respaldo = paths::downloads_dir().join(format!(".old-{seguro}"));
+    let respaldo = paths::previous_dir().join(&seguro);
+    let mut mapa_previo = leer_instalados()?;
+    let anterior = mapa_previo.get(&item.id).cloned();
+    let version_anterior = anterior.as_ref().map(|i| i.version.clone());
 
     if destino.exists() {
         let _ = std::fs::remove_dir_all(&respaldo);
+        std::fs::create_dir_all(paths::previous_dir())
+            .map_err(|e| format!("No se pudo preparar la carpeta de respaldo: {e}"))?;
         std::fs::rename(&destino, &respaldo).map_err(|e| {
             format!(
-                "No se pudo apartar la versión anterior en {}: {e}",
+                "No se pudo apartar la versión anterior en {}. Puede estar en uso: {e}",
                 destino.display()
             )
         })?;
@@ -168,12 +207,18 @@ async fn instalar_pasos(
         }
     }
 
-    if respaldo.exists() {
-        let _ = std::fs::remove_dir_all(&respaldo);
-    }
+    // La carpeta de datos del usuario es independiente de los binarios.
+    let datos = paths::item_data_dir(&item.id);
+    std::fs::create_dir_all(&datos)
+        .map_err(|e| format!("No se pudo crear la carpeta de datos {}: {e}", datos.display()))?;
 
-    let mut mapa = leer_instalados()?;
-    mapa.insert(
+    let previous_path = if respaldo.exists() {
+        Some(respaldo.to_string_lossy().to_string())
+    } else {
+        None
+    };
+
+    mapa_previo.insert(
         item.id.clone(),
         Instalado {
             version: item.version.clone(),
@@ -181,9 +226,11 @@ async fn instalar_pasos(
             installed_at: paths::now_iso(),
             install_type: item.install_type.clone(),
             launch: item.launch.clone(),
+            previous_version: version_anterior,
+            previous_path,
         },
     );
-    guardar_instalados(&mapa)?;
+    guardar_instalados(&mapa_previo)?;
 
     Ok(())
 }
@@ -370,6 +417,84 @@ fn limpiar_descargas(id: &str) {
     }
 }
 
+/// Procesos cuya ejecutable o línea de comandos vive dentro de la carpeta del
+/// proyecto. En Windows alcanza para detectar tanto .exe como .bat.
+pub fn procesos_de_item(id: &str) -> Result<Vec<Proceso>, String> {
+    let mapa = leer_instalados()?;
+    let raiz = mapa
+        .get(id)
+        .map(|i| PathBuf::from(&i.path))
+        .or_else(|| {
+            let directo = paths::apps_dir().join(id);
+            directo.exists().then_some(directo)
+        })
+        .or_else(|| {
+            let directo = paths::configs_dir().join(id);
+            directo.exists().then_some(directo)
+        });
+    let Some(raiz) = raiz else {
+        return Ok(Vec::new());
+    };
+    procesos_bajo(&raiz)
+}
+
+#[cfg(windows)]
+fn procesos_bajo(raiz: &Path) -> Result<Vec<Proceso>, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$root = $env:LAUCRAFT_CHECK_ROOT
+$items = Get-CimInstance Win32_Process | Where-Object {
+  ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, 'OrdinalIgnoreCase')) -or
+  ($_.CommandLine -and $_.CommandLine.IndexOf($root, 'OrdinalIgnoreCase') -ge 0)
+} | ForEach-Object {
+  [pscustomobject]@{ pid = [int]$_.ProcessId; name = [string]$_.Name; path = [string]$_.ExecutablePath }
+}
+$lista = @($items)
+if ($lista.Count -gt 0) { '[' + (($lista | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ',') + ']' } else { '[]' }
+"#;
+    let salida = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("LAUCRAFT_CHECK_ROOT", raiz)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("No se pudo comprobar si el proyecto está abierto: {e}"))?;
+    if !salida.status.success() {
+        return Err(format!(
+            "No se pudo comprobar si el proyecto está abierto: {}",
+            String::from_utf8_lossy(&salida.stderr).trim()
+        ));
+    }
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    let texto = texto.trim();
+    if texto.is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str::<Vec<Proceso>>(texto)
+        .map_err(|e| format!("No se pudo interpretar la lista de procesos: {e}"))
+}
+
+#[cfg(not(windows))]
+fn procesos_bajo(_raiz: &Path) -> Result<Vec<Proceso>, String> {
+    Ok(Vec::new())
+}
+
+pub fn cerrar_procesos(id: &str) -> Result<usize, String> {
+    let procesos = procesos_de_item(id)?;
+    let mut cerrados = 0;
+    for proceso in procesos {
+        let salida = Command::new("taskkill")
+            .args(["/PID", &proceso.pid.to_string(), "/F"])
+            .output()
+            .map_err(|e| format!("No se pudo cerrar {}: {e}", proceso.name))?;
+        if salida.status.success() {
+            cerrados += 1;
+        }
+    }
+    Ok(cerrados)
+}
+
 pub fn desinstalar(_app: &AppHandle, id: &str) -> Result<(), String> {
     let mut mapa = leer_instalados()?;
     if let Some(instalado) = mapa.get(id).cloned() {
@@ -385,6 +510,9 @@ pub fn desinstalar(_app: &AppHandle, id: &str) -> Result<(), String> {
                 .map_err(|e| format!("No se pudo borrar {}: {e}", real.display()))?;
         }
     }
+    // La carpeta de datos del usuario se conserva a propósito: desinstalar no
+    // debe borrar configuraciones sin avisar.
+    let _ = std::fs::remove_dir_all(paths::previous_dir().join(paths::safe_name(id)));
     mapa.remove(id);
     guardar_instalados(&mapa)
 }
@@ -398,6 +526,67 @@ fn dentro_de_datos(ruta: &Path) -> bool {
         }
     }
     false
+}
+
+/// Vuelve a la versión anterior conservada en `previous/<id>`.
+pub fn volver_atras(id: &str) -> Result<String, String> {
+    let mut mapa = leer_instalados()?;
+    let instalado = mapa
+        .get(id)
+        .cloned()
+        .ok_or_else(|| "El proyecto no está instalado.".to_string())?;
+    let version_anterior = instalado
+        .previous_version
+        .clone()
+        .ok_or_else(|| "No hay una versión anterior guardada para este proyecto.".to_string())?;
+    let respaldo = instalado
+        .previous_path
+        .as_deref()
+        .map(PathBuf::from)
+        .ok_or_else(|| "No hay una copia anterior para restaurar.".to_string())?;
+    if !respaldo.exists() {
+        return Err("La copia de la versión anterior ya no está en disco.".to_string());
+    }
+    let destino = PathBuf::from(&instalado.path);
+    let temporal = paths::downloads_dir().join(format!(".rollback-{}", paths::safe_name(id)));
+    let _ = std::fs::remove_dir_all(&temporal);
+
+    // Igual que al actualizar: si el proyecto está abierto, no se renombra su
+    // carpeta. El frontend ofrece cerrarlo y reintentar.
+    let en_uso = procesos_de_item(id)?;
+    if !en_uso.is_empty() {
+        let nombres = en_uso
+            .iter()
+            .map(|p| p.name.clone())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!("EN_USO:{nombres}"));
+    }
+
+    if destino.exists() {
+        std::fs::rename(&destino, &temporal)
+            .map_err(|e| format!("No se pudo apartar la versión actual: {e}"))?;
+    }
+    if let Err(e) = std::fs::rename(&respaldo, &destino) {
+        if temporal.exists() {
+            let _ = std::fs::rename(&temporal, &destino);
+        }
+        return Err(format!("No se pudo restaurar la versión anterior: {e}"));
+    }
+    if temporal.exists() {
+        let _ = std::fs::create_dir_all(paths::previous_dir());
+        let _ = std::fs::rename(&temporal, &respaldo);
+    }
+
+    let version_actual = instalado.version.clone();
+    if let Some(entrada) = mapa.get_mut(id) {
+        entrada.version = version_anterior.clone();
+        entrada.installed_at = paths::now_iso();
+        entrada.previous_version = Some(version_actual);
+        entrada.previous_path = Some(respaldo.to_string_lossy().to_string());
+    }
+    guardar_instalados(&mapa)?;
+    Ok(version_anterior)
 }
 
 pub fn lanzar(app: &AppHandle, id: &str) -> Result<(), String> {
@@ -421,6 +610,47 @@ pub fn lanzar(app: &AppHandle, id: &str) -> Result<(), String> {
     if !programa.starts_with(&raiz) {
         return Err("El programa del proyecto apunta fuera de su carpeta.".to_string());
     }
+
+    let datos = paths::item_data_dir(id);
+    std::fs::create_dir_all(&datos)
+        .map_err(|e| format!("No se pudo preparar la carpeta de datos: {e}"))?;
+
+    let extension = programa
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(extension.as_str(), "exe" | "bat" | "cmd" | "ps1") {
+        let mut comando = if extension == "bat" || extension == "cmd" {
+            let mut c = Command::new("cmd");
+            c.arg("/C").arg(&programa);
+            c
+        } else if extension == "ps1" {
+            let mut c = Command::new("powershell");
+            c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(&programa);
+            c
+        } else {
+            Command::new(&programa)
+        };
+        comando
+            .current_dir(&raiz)
+            .env("LAUCRAFT_DATA_DIR", &datos)
+            .env("LAUCRAFT_ITEM_ID", id);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // El proyecto abre su propia ventana; no hace falta una consola.
+            if extension == "exe" {
+                comando.creation_flags(0x0800_0000);
+            }
+        }
+        comando
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir el proyecto: {e}"))?;
+        return Ok(());
+    }
+
     app.opener()
         .open_path(programa.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| format!("No se pudo abrir el proyecto: {e}"))
@@ -445,6 +675,75 @@ pub fn abrir_carpeta_apps(app: &AppHandle) -> Result<(), String> {
     app.opener()
         .open_path(paths::apps_dir().to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| format!("No se pudo abrir la carpeta de instalación: {e}"))
+}
+
+pub fn abrir_carpeta_configs(app: &AppHandle) -> Result<(), String> {
+    paths::ensure_dirs()?;
+    app.opener()
+        .open_path(paths::configs_dir().to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("No se pudo abrir la carpeta de configuraciones: {e}"))
+}
+
+pub fn abrir_carpeta_datos(app: &AppHandle) -> Result<(), String> {
+    paths::ensure_dirs()?;
+    app.opener()
+        .open_path(paths::items_data_dir().to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("No se pudo abrir la carpeta de datos: {e}"))
+}
+
+pub fn abrir_datos_item(app: &AppHandle, id: &str) -> Result<(), String> {
+    let mapa = leer_instalados()?;
+    if !mapa.contains_key(id) {
+        return Err("El proyecto no está instalado.".to_string());
+    }
+    let ruta = paths::item_data_dir(id);
+    std::fs::create_dir_all(&ruta)
+        .map_err(|e| format!("No se pudo crear la carpeta de datos: {e}"))?;
+    app.opener()
+        .open_path(ruta.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("No se pudo abrir la carpeta de datos: {e}"))
+}
+
+/// Limpieza al arrancar: borra restos de extracciones y restaura la versión
+/// anterior si una actualización se interrumpió a mitad de camino.
+pub fn recuperar_instalaciones() {
+    let _ = paths::ensure_dirs();
+    if let Ok(entradas) = std::fs::read_dir(paths::downloads_dir()) {
+        for entrada in entradas.flatten() {
+            let nombre = entrada.file_name().to_string_lossy().to_string();
+            if nombre.starts_with(".stage-") || nombre.starts_with(".rollback-") {
+                let _ = std::fs::remove_dir_all(entrada.path());
+            }
+        }
+    }
+
+    let Ok(mut mapa) = leer_instalados() else {
+        return;
+    };
+    let mut cambios = false;
+    for (id, instalado) in mapa.clone() {
+        let destino = PathBuf::from(&instalado.path);
+        if destino.exists() {
+            continue;
+        }
+        let respaldo = paths::previous_dir().join(paths::safe_name(&id));
+        if respaldo.exists() {
+            if std::fs::rename(&respaldo, &destino).is_ok() {
+                if let Some(entrada) = mapa.get_mut(&id) {
+                    entrada.version = instalado
+                        .previous_version
+                        .clone()
+                        .unwrap_or_else(|| instalado.version.clone());
+                    entrada.previous_version = None;
+                    entrada.previous_path = None;
+                }
+                cambios = true;
+            }
+        }
+    }
+    if cambios {
+        let _ = guardar_instalados(&mapa);
+    }
 }
 
 /// Lectura auxiliar para pruebas y diagnóstico.

@@ -43,9 +43,13 @@ function chip(texto: string, clase: string): string {
   return `<span class="chip ${clase}">${esc(texto)}</span>`;
 }
 
+function badgeNuevo(id: string, clase = ""): string {
+  return `<button class="badge-new ${clase}" data-action="dismiss-new" data-id="${esc(id)}" title="${esc(t("new_dismiss"))}" aria-label="${esc(t("new_dismiss"))}">${esc(t("new_badge"))} <span aria-hidden="true">×</span></button>`;
+}
+
 function barraTrabajo(job: Trabajo): string {
   const pct = Math.round(Math.max(0, Math.min(1, job.progress)) * 100);
-  return `<div class="job">
+  return `<div class="job" role="status" aria-live="polite">
     <div class="jobbar"><span style="width:${pct}%"></span></div>
     <div class="jobtext"><span>${esc(job.message)}</span><span>${pct}%</span></div>
   </div>`;
@@ -82,15 +86,19 @@ export function tarjeta(
   inst: Instalado | undefined,
   estado: EstadoVista,
   job?: Trabajo,
+  nuevo = false,
 ): string {
   const accent = colorCategoria(item.category);
   const tieneJob = !!job && job.status !== "done" && job.status !== "error";
-  return `<article class="card ${estado.tipo === "actualizar" ? "is-update" : ""}" style="--item-accent:${accent}">
-    <div class="card-main" data-action="detail" data-id="${esc(item.id)}" tabindex="0" role="button" aria-label="${esc(t("details"))}: ${esc(item.name)}">
-      <div class="card-top">
-        <div class="versions">${versiones(item, inst)}</div>
+  return `<article class="card ${estado.tipo === "actualizar" ? "is-update" : ""} ${nuevo ? "is-new" : ""}" style="--item-accent:${accent}">
+    <div class="card-top">
+      <div class="versions">${versiones(item, inst)}</div>
+      <div class="card-top-right">
+        ${nuevo ? badgeNuevo(item.id) : ""}
         <span class="card-cat">${esc(nombreCategoria(item.category).toUpperCase())}</span>
       </div>
+    </div>
+    <div class="card-main" data-action="detail" data-id="${esc(item.id)}" tabindex="0" role="button" aria-label="${esc(t("details"))}: ${esc(item.name)}">
       <div class="card-body">
         <div class="card-head">
           ${tile(item, 56)}
@@ -116,6 +124,7 @@ export function filaTabla(
   inst: Instalado | undefined,
   estado: EstadoVista,
   job?: Trabajo,
+  nuevo = false,
 ): string {
   const accent = colorCategoria(item.category);
   const disabled = estado.deshabilitado ? " disabled" : "";
@@ -124,12 +133,13 @@ export function filaTabla(
     job && job.status !== "done"
       ? `<div class="rowjob"><span style="width:${Math.round(job.progress * 100)}%"></span></div>`
       : "";
-  return `<div class="tr" style="--item-accent:${accent}">
+  return `<div class="tr ${nuevo ? "is-new" : ""}" style="--item-accent:${accent}">
     <div class="td td-app td-detail" data-action="detail" data-id="${esc(item.id)}" tabindex="0" role="button" aria-label="${esc(t("details"))}: ${esc(item.name)}">
       ${tile(item, 32)}
       <div><div class="td-name">${esc(item.name)}</div><div class="td-desc">${esc(item.description)}</div></div>
     </div>
     <div class="td td-status">
+      ${nuevo ? badgeNuevo(item.id, "badge-table") : ""}
       ${chip(estado.etiqueta, estado.clase)}
       ${progreso}
     </div>
@@ -163,6 +173,7 @@ export function detalle(
   const disabled = estado.deshabilitado ? " disabled" : "";
   const clasePrimaria = estado.tipo === "actualizar" ? "btn-outline btn-warn" : "btn-outline";
   const changelog = (item.changelog || "").trim();
+  const puedeVolver = !!inst?.previous_version;
   return `<div class="scrim scrim-detail">
     <section class="detail" role="dialog" aria-modal="true" aria-label="${esc(item.name)}" style="--item-accent:${accent}">
       <header class="detail-head">
@@ -177,14 +188,24 @@ export function detalle(
           <div class="detail-titles">
             <h1>${esc(item.name)}</h1>
             <p class="detail-tagline">${esc(item.description)}</p>
-            <p class="detail-meta">${esc(t("detail_version"))} ${esc(item.version)}${item.updated_at ? ` · ${esc(fechaCorta(item.updated_at))}` : ""}</p>
+            <p class="detail-meta">${esc(t("detail_version"))} ${esc(item.version)}${item.updated_at ? ` · ${esc(fechaCorta(item.updated_at))}` : ""}${
+              inst && inst.version !== item.version
+                ? ` · ${esc(t("detail_installed_version"))} ${esc(inst.version)}`
+                : ""
+            }</p>
           </div>
         </div>
         <div class="detail-actions">
           <button class="btn ${clasePrimaria} detail-primary" data-action="primary" data-id="${esc(item.id)}"${disabled}>${esc(estado.primaria)}</button>
           ${
             inst
-              ? `<button class="btn-square btn-tall" data-action="folder" data-id="${esc(item.id)}" title="${esc(t("folder"))}" aria-label="${esc(t("folder"))}">${icon("folder")}</button>`
+              ? `<button class="btn-square btn-tall" data-action="folder" data-id="${esc(item.id)}" title="${esc(t("folder"))}" aria-label="${esc(t("folder"))}">${icon("folder")}</button>
+                 <button class="btn-square btn-tall" data-action="open-data" data-id="${esc(item.id)}" title="${esc(t("detail_open_data"))}" aria-label="${esc(t("detail_open_data"))}">${icon("package")}</button>`
+              : ""
+          }
+          ${
+            puedeVolver
+              ? `<button class="btn btn-outline btn-tall" data-action="rollback" data-id="${esc(item.id)}" title="${esc(t("detail_rollback_help", { version: inst!.previous_version! }))}">${esc(t("detail_rollback", { version: inst!.previous_version! }))}</button>`
               : ""
           }
           ${inst ? `<button class="btn btn-outline btn-danger btn-tall" data-action="uninstall" data-id="${esc(item.id)}">${esc(t("uninstall"))}</button>` : ""}
@@ -216,6 +237,19 @@ export function detalle(
   </div>`;
 }
 
+function switchRow(clave: keyof Ajustes, titulo: string, ayuda: string, activo: boolean): string {
+  return `<label class="switch-row">
+    <span>
+      <span class="field-label">${esc(titulo)}</span>
+      <span class="help">${esc(ayuda)}</span>
+    </span>
+    <span class="switch">
+      <input type="checkbox" data-setting="${esc(clave)}" ${activo ? "checked" : ""}>
+      <span class="track"><span class="knob"></span></span>
+    </span>
+  </label>`;
+}
+
 export function ajustes(
   ajustes: Ajustes,
   info: InfoApp | null,
@@ -228,6 +262,15 @@ export function ajustes(
       : catalogo?.source === "cache"
         ? t("settings_catalog_cache")
         : t("settings_catalog_mock");
+  const revisado = catalogo?.checked_at ?? catalogo?.fetched_at;
+  const opciones = [0, 15, 30, 60, 120]
+    .map(
+      (min) =>
+        `<option value="${min}" ${ajustes.auto_check_minutes === min ? "selected" : ""}>${
+          min === 0 ? esc(t("settings_auto_never")) : esc(t("settings_auto_every", { n: min }))
+        }</option>`,
+    )
+    .join("");
   return `<div class="scrim scrim-settings">
     <section class="modal settings" role="dialog" aria-modal="true" aria-label="${esc(t("settings_title"))}">
       <header class="modal-head">
@@ -244,21 +287,37 @@ export function ajustes(
           <div class="field-label">${esc(t("settings_install_folder"))}</div>
           <div class="path-box">${esc(info?.install_root ?? "%LOCALAPPDATA%\\Laucraft\\apps")}</div>
           <p class="help">${esc(t("settings_install_help"))}</p>
-          <button class="btn btn-outline" data-action="open-apps-folder">${esc(t("settings_open_folder"))}</button>
+          <div class="panel-actions">
+            <button class="btn btn-outline btn-small" data-action="open-apps-folder">${esc(t("settings_open_folder"))}</button>
+            <button class="btn btn-outline btn-small" data-action="open-data-folder">${esc(t("settings_open_data"))}</button>
+          </div>
         </section>
 
         <section class="panel">
           <h2 class="section-label">${esc(t("settings_updates"))}</h2>
-          <label class="switch-row">
-            <span>
-              <span class="field-label">${esc(t("settings_check_start"))}</span>
-              <span class="help">${esc(t("settings_check_start_help"))}</span>
-            </span>
-            <span class="switch">
-              <input type="checkbox" data-setting="check_updates_on_start" ${ajustes.check_updates_on_start ? "checked" : ""}>
-              <span class="track"><span class="knob"></span></span>
-            </span>
+          ${switchRow("check_updates_on_start", t("settings_check_start"), t("settings_check_start_help"), ajustes.check_updates_on_start)}
+          <label class="field-inline">
+            <span class="field-label">${esc(t("settings_auto_check"))}</span>
+            <select data-setting="auto_check_minutes" aria-label="${esc(t("settings_auto_check"))}">${opciones}</select>
           </label>
+          <p class="help">${esc(t("settings_auto_check_help"))}</p>
+          ${switchRow("show_notifications", t("settings_notifications"), t("settings_notifications_help"), ajustes.show_notifications)}
+          ${switchRow("check_in_background", t("settings_background"), t("settings_background_help"), ajustes.check_in_background)}
+        </section>
+
+        <section class="panel">
+          <h2 class="section-label">${esc(t("settings_window"))}</h2>
+          ${switchRow("close_to_tray", t("settings_tray"), t("settings_tray_help"), ajustes.close_to_tray)}
+          <p class="help">${esc(t("settings_tray_note"))}</p>
+        </section>
+
+        <section class="panel">
+          <h2 class="section-label">${esc(t("settings_catalog"))}</h2>
+          <div class="field-label">${esc(t("settings_catalog_url"))}</div>
+          <div class="path-box path-url">${esc(info?.catalog_url ?? "—")}</div>
+          <div class="kv"><span>${esc(t("settings_catalog_status"))}</span><strong>${esc(fuente)}</strong></div>
+          ${revisado ? `<div class="kv"><span>${esc(t("settings_last_check"))}</span><strong>${esc(fechaCorta(revisado))}</strong></div>` : ""}
+          <button class="btn btn-outline btn-small" data-action="check-catalog">${esc(t("settings_check_catalog"))}</button>
         </section>
 
         <section class="panel">
@@ -267,21 +326,13 @@ export function ajustes(
           ${
             actualizacion
               ? `<p class="update-note">${esc(t("settings_update_found", { version: actualizacion.version }))}</p>
-                 <button class="btn btn-accent" data-action="install-launcher">${esc(t("settings_update_button"))}</button>`
-              : `<button class="btn btn-outline" data-action="check-launcher">${esc(t("settings_check_launcher"))}</button>`
+                 <button class="btn btn-accent btn-small" data-action="install-launcher">${esc(t("settings_update_button"))}</button>`
+              : `<button class="btn btn-outline btn-small" data-action="check-launcher">${esc(t("settings_check_launcher"))}</button>`
           }
-        </section>
-
-        <section class="panel">
-          <h2 class="section-label">${esc(t("settings_catalog"))}</h2>
-          <div class="field-label">${esc(t("settings_catalog_url"))}</div>
-          <div class="path-box path-url">${esc(info?.catalog_url ?? "—")}</div>
-          <div class="kv"><span>${esc(t("settings_catalog_status"))}</span><strong>${esc(fuente)}</strong></div>
-          ${catalogo?.fetched_at ? `<div class="kv"><span>${esc(t("status_bar_checked", { date: fechaCorta(catalogo.fetched_at) }))}</span></div>` : ""}
         </section>
       </div>
       <footer class="modal-foot">
-        <span class="mono-faint">${esc(t("status_bar_version", { version: info?.version ?? "0.1.0" }))}</span>
+        <span class="mono-faint">${esc(t("settings_saved_hint"))}</span>
         <button class="btn btn-solid" data-action="close-settings">${esc(t("settings_done"))}</button>
       </footer>
     </section>

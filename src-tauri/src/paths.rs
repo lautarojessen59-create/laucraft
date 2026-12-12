@@ -24,12 +24,38 @@ pub fn downloads_dir() -> PathBuf {
     data_dir().join("downloads")
 }
 
+/// Versiones anteriores conservadas para poder volver atrás.
+pub fn previous_dir() -> PathBuf {
+    data_dir().join("previous")
+}
+
+/// Datos propios de cada proyecto, separados de los binarios.
+/// Una actualización reemplaza `apps/<id>` pero nunca toca esta carpeta.
+pub fn items_data_dir() -> PathBuf {
+    data_dir().join("data")
+}
+
+pub fn item_data_dir(id: &str) -> PathBuf {
+    items_data_dir().join(safe_name(id))
+}
+
 pub fn catalog_file() -> PathBuf {
     data_dir().join("catalog.json")
 }
 
 pub fn catalog_sig_file() -> PathBuf {
     data_dir().join("catalog.json.sig")
+}
+
+/// ETag / Last-Modified de la última consulta al catálogo.
+pub fn catalog_meta_file() -> PathBuf {
+    data_dir().join("catalog-meta.json")
+}
+
+/// Novedades detectadas por la revisión con la app cerrada. Se muestran la
+/// próxima vez que se abre Laucraft y después se borran.
+pub fn pending_notices_file() -> PathBuf {
+    data_dir().join("pending-notices.json")
 }
 
 pub fn installed_file() -> PathBuf {
@@ -42,7 +68,14 @@ pub fn settings_file() -> PathBuf {
 
 /// Crea las carpetas base. Es idempotente.
 pub fn ensure_dirs() -> Result<(), String> {
-    for dir in [data_dir(), apps_dir(), configs_dir(), downloads_dir()] {
+    for dir in [
+        data_dir(),
+        apps_dir(),
+        configs_dir(),
+        downloads_dir(),
+        previous_dir(),
+        items_data_dir(),
+    ] {
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("No se pudo crear {}: {e}", dir.display()))?;
     }

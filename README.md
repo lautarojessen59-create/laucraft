@@ -37,7 +37,7 @@ La guía completa está en [`GUIA-PUBLICACION.md`](GUIA-PUBLICACION.md). El resu
 2. Autenticá GitHub una vez con `gh auth login`.
 3. Probá con `node tools/laucraft.mjs publish <carpeta> --key <clave.pem> --dry-run`.
 4. Publicá con `node tools/laucraft.mjs publish <carpeta> --key <clave.pem>`.
-5. Actualizá el catálogo desde Laucraft.
+5. El launcher lo detecta solo al abrir o con «Buscar novedades»; no hace falta reinstalarlo.
 
 La herramienta crea un ZIP determinista, verifica el SHA-256, sube el Release, actualiza
 `catalog.json`, lo firma con Ed25519 y hace commit y push del repositorio del catálogo.

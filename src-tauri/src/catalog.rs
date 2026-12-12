@@ -1,16 +1,17 @@
 // Catálogo remoto firmado.
 //
 // Flujo:
-//   1. Se descargan catalog.json y catalog.json.sig.
-//   2. Se verifica la firma Ed25519 sobre los bytes exactos del catálogo.
-//   3. Se valida el contenido y se guarda una copia local.
-//   4. Si la red falla, se usa la copia local verificando la firma otra vez.
+//   1. Se consulta catalog.json con ETag / If-Modified-Since (consulta liviana).
+//   2. Si cambió, se descarga también catalog.json.sig.
+//   3. Se verifica la firma Ed25519 sobre los bytes exactos del catálogo.
+//   4. Se valida el contenido y se guarda una copia local.
+//   5. Si la red falla, se usa la copia local verificando la firma otra vez.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signature, VerifyingKey};
+use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::Path;
 use std::time::Duration;
 
 use crate::paths;
@@ -75,6 +76,20 @@ pub struct RespuestaCatalogo {
     pub source: String,
     pub offline: bool,
     pub fetched_at: Option<String>,
+    /// La consulta condicional respondió 304: no hubo cambios.
+    pub not_modified: bool,
+    /// Última vez que se consultó el catálogo (aunque no haya cambiado).
+    pub checked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CatalogMeta {
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub last_modified: Option<String>,
+    #[serde(default)]
+    pub checked_at: Option<String>,
 }
 
 pub fn catalog_url() -> String {
@@ -102,39 +117,85 @@ fn con_sello(url: &str, sello: Option<&str>) -> String {
     }
 }
 
-pub fn cliente() -> Result<reqwest::Client, String> {
+/// Cliente para el catálogo: consultas chicas, con tiempo máximo acotado.
+pub fn cliente_catalogo() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(concat!("Laucraft/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(25))
         .build()
         .map_err(|e| format!("No se pudo preparar la conexión: {e}"))
 }
 
+/// Cliente para descargar paquetes: sin tiempo total, porque un ZIP puede
+/// tardar varios minutos. Solo se limita la conexión y la inactividad.
+pub fn cliente_descarga() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(concat!("Laucraft/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("No se pudo preparar la conexión de descarga: {e}"))
+}
+
 /// Descarga, verifica y valida el catálogo. Si no hay red, usa la copia local.
-/// Con `forzar`, agrega un sello a la URL para evitar la caché del CDN de GitHub.
+/// Con `forzar`, salta la consulta condicional y evita la caché del CDN.
 pub async fn load(cliente: &reqwest::Client, forzar: bool) -> Result<RespuestaCatalogo, String> {
     let url = catalog_url();
 
     match descargar(cliente, &url, forzar).await {
-        Ok((bytes, firma, catalogo)) => {
+        Ok(Descarga::Nuevo {
+            bytes,
+            firma,
+            catalogo,
+            etag,
+            last_modified,
+        }) => {
             if let Err(e) = guardar_copia(&bytes, &firma) {
                 // La copia es una comodidad: no invalida el catálogo ya verificado.
                 eprintln!("Aviso: no se pudo guardar la copia del catálogo: {e}");
             }
+            let meta = CatalogMeta {
+                etag,
+                last_modified,
+                checked_at: Some(paths::now_iso()),
+            };
+            let _ = guardar_meta(&meta);
             Ok(RespuestaCatalogo {
                 catalog: catalogo,
                 source: "remote".to_string(),
                 offline: false,
                 fetched_at: Some(paths::now_iso()),
+                not_modified: false,
+                checked_at: meta.checked_at,
             })
+        }
+        Ok(Descarga::SinCambios) => {
+            let mut meta = leer_meta();
+            meta.checked_at = Some(paths::now_iso());
+            let _ = guardar_meta(&meta);
+            match leer_copia() {
+                Ok((catalogo, fecha)) => Ok(RespuestaCatalogo {
+                    catalog: catalogo,
+                    source: "cache".to_string(),
+                    offline: false,
+                    fetched_at: Some(fecha),
+                    not_modified: true,
+                    checked_at: meta.checked_at,
+                }),
+                Err(error_copia) => Err(format!(
+                    "El catálogo no cambió, pero la copia local no es válida ({error_copia})."
+                )),
+            }
         }
         Err(error_remoto) => match leer_copia() {
             Ok((catalogo, fecha)) => Ok(RespuestaCatalogo {
                 catalog: catalogo,
                 source: "cache".to_string(),
                 offline: true,
-                fetched_at: Some(fecha),
+                fetched_at: Some(fecha.clone()),
+                not_modified: false,
+                checked_at: Some(fecha),
             }),
             Err(error_copia) => Err(format!(
                 "No se pudo descargar el catálogo ({error_remoto}) y tampoco hay una copia guardada válida ({error_copia})."
@@ -143,46 +204,122 @@ pub async fn load(cliente: &reqwest::Client, forzar: bool) -> Result<RespuestaCa
     }
 }
 
-/// Devuelve el ítem para instalar. Primero usa la copia verificada y, si no
-/// existe, descarga el catálogo remoto.
+/// Devuelve el ítem para instalar. Primero usa la copia verificada; si la
+/// versión pedida no coincide, vuelve a descargar el catálogo.
 pub async fn item_para_instalar(
     cliente: &reqwest::Client,
     id: &str,
+    version: Option<&str>,
 ) -> Result<ItemCatalogo, String> {
     if let Ok((catalogo, _)) = leer_copia() {
         if let Some(item) = catalogo.items.into_iter().find(|i| i.id == id) {
-            return Ok(item);
+            let coincide = version.map(|v| v == item.version).unwrap_or(true);
+            if coincide {
+                return Ok(item);
+            }
         }
-        return Err(format!("El catálogo no contiene el proyecto «{id}»."));
     }
 
     let url = catalog_url();
-    let (bytes, firma, catalogo) = descargar(cliente, &url, false).await?;
+    let (bytes, firma, catalogo) = match descargar(cliente, &url, true).await? {
+        Descarga::Nuevo {
+            bytes,
+            firma,
+            catalogo,
+            etag,
+            last_modified,
+        } => {
+            let _ = guardar_meta(&CatalogMeta {
+                etag,
+                last_modified,
+                checked_at: Some(paths::now_iso()),
+            });
+            (bytes, firma, catalogo)
+        }
+        Descarga::SinCambios => {
+            let (catalogo, _) = leer_copia()?;
+            let item = catalogo
+                .items
+                .into_iter()
+                .find(|i| i.id == id)
+                .ok_or_else(|| format!("El catálogo no contiene el proyecto «{id}»."))?;
+            return Ok(item);
+        }
+    };
     let _ = guardar_copia(&bytes, &firma);
-    catalogo
+    let item = catalogo
         .items
         .into_iter()
         .find(|i| i.id == id)
-        .ok_or_else(|| format!("El catálogo no contiene el proyecto «{id}»."))
+        .ok_or_else(|| format!("El catálogo no contiene el proyecto «{id}»."))?;
+    if let Some(v) = version {
+        if item.version != v {
+            return Err(format!(
+                "La versión publicada de «{id}» cambió durante la instalación (se pidió {v}, el catálogo tiene {}). Volvé a intentarlo.",
+                item.version
+            ));
+        }
+    }
+    Ok(item)
+}
+
+enum Descarga {
+    Nuevo {
+        bytes: Vec<u8>,
+        firma: String,
+        catalogo: Catalogo,
+        etag: Option<String>,
+        last_modified: Option<String>,
+    },
+    SinCambios,
 }
 
 async fn descargar(
     cliente: &reqwest::Client,
     url: &str,
     forzar: bool,
-) -> Result<(Vec<u8>, String, Catalogo), String> {
+) -> Result<Descarga, String> {
+    let meta = leer_meta();
     let sello = forzar.then(sello_cache);
-    let respuesta = cliente
-        .get(con_sello(url, sello.as_deref()))
+    let mut pedido = cliente.get(con_sello(url, sello.as_deref()));
+
+    // La consulta condicional solo tiene sentido sin sello: GitHub responde
+    // 304 cuando el recurso no cambió.
+    if !forzar {
+        if let Some(etag) = meta.etag.as_deref() {
+            pedido = pedido.header(IF_NONE_MATCH, etag);
+        }
+        if let Some(fecha) = meta.last_modified.as_deref() {
+            pedido = pedido.header(IF_MODIFIED_SINCE, fecha);
+        }
+    }
+
+    let respuesta = pedido
         .send()
         .await
         .map_err(|e| format!("error de red al pedir el catálogo: {e}"))?;
+
+    if respuesta.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(Descarga::SinCambios);
+    }
     if !respuesta.status().is_success() {
         return Err(format!(
             "el servidor respondió {} al pedir el catálogo",
             respuesta.status()
         ));
     }
+
+    let etag = respuesta
+        .headers()
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let last_modified = respuesta
+        .headers()
+        .get(LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+
     if let Some(largo) = respuesta.content_length() {
         if largo as usize > MAX_CATALOG_BYTES {
             return Err("el catálogo remoto es demasiado grande".to_string());
@@ -197,10 +334,20 @@ async fn descargar(
         return Err("el catálogo remoto es demasiado grande".to_string());
     }
 
-    let firma = descargar_firma(cliente, &con_sello(&format!("{url}.sig"), sello.as_deref())).await?;
+    let firma = descargar_firma(
+        cliente,
+        &con_sello(&format!("{url}.sig"), sello.as_deref()),
+    )
+    .await?;
     verificar_firma(&bytes, &firma)?;
     let catalogo = parsear_y_validar(&bytes)?;
-    Ok((bytes, firma, catalogo))
+    Ok(Descarga::Nuevo {
+        bytes,
+        firma,
+        catalogo,
+        etag,
+        last_modified,
+    })
 }
 
 async fn descargar_firma(cliente: &reqwest::Client, url: &str) -> Result<String, String> {
@@ -232,7 +379,24 @@ fn guardar_copia(bytes: &[u8], firma: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn leer_copia() -> Result<(Catalogo, String), String> {
+pub fn leer_meta() -> CatalogMeta {
+    let ruta = paths::catalog_meta_file();
+    std::fs::read_to_string(&ruta)
+        .ok()
+        .and_then(|texto| serde_json::from_str(&texto).ok())
+        .unwrap_or_default()
+}
+
+fn guardar_meta(meta: &CatalogMeta) -> Result<(), String> {
+    paths::ensure_dirs()?;
+    let texto = serde_json::to_vec_pretty(meta)
+        .map_err(|e| format!("No se pudo serializar la metadata del catálogo: {e}"))?;
+    paths::write_atomic(&paths::catalog_meta_file(), &texto)
+}
+
+/// Copia verificada del catálogo, sin tocar la red. La usan las tareas en
+/// segundo plano y el instalador.
+pub fn leer_copia() -> Result<(Catalogo, String), String> {
     let ruta = paths::catalog_file();
     let ruta_firma = paths::catalog_sig_file();
     if !ruta.exists() || !ruta_firma.exists() {
@@ -381,23 +545,6 @@ fn verificar_con_clave(
     clave
         .verify_strict(bytes, &firma)
         .map_err(|_| "LA FIRMA DEL CATÁLOGO NO ES VÁLIDA".to_string())
-}
-
-/// Fecha de modificación de la copia local, para mostrar en la interfaz.
-#[allow(dead_code)]
-pub fn fecha_copia() -> Option<String> {
-    let ruta = paths::catalog_file();
-    fecha_de_archivo(&ruta)
-}
-
-fn fecha_de_archivo(ruta: &Path) -> Option<String> {
-    std::fs::metadata(ruta)
-        .and_then(|m| m.modified())
-        .ok()
-        .map(|t| {
-            let dt: chrono::DateTime<chrono::Utc> = t.into();
-            dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-        })
 }
 
 #[cfg(test)]

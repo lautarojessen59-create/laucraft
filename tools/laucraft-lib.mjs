@@ -60,18 +60,41 @@ export function esRutaRelativaSegura(valor) {
 }
 
 export function compararVersiones(a, b) {
-  const partes = (version) =>
-    String(version)
-      .split(/[.+-]/)
-      .slice(0, 3)
-      .map((p) => Number.parseInt(p, 10) || 0);
-  const pa = partes(a);
-  const pb = partes(b);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] ?? 0) < (pb[i] ?? 0)) return -1;
-    if ((pa[i] ?? 0) > (pb[i] ?? 0)) return 1;
+  const separar = (version) => {
+    const limpia = String(version).trim().replace(/^v/i, "").split("+")[0];
+    const [nucleo, pre] = limpia.split("-", 2);
+    return {
+      numeros: nucleo.split(".").map((p) => Number.parseInt(p, 10) || 0),
+      pre: pre ? pre.split(".") : [],
+    };
+  };
+  const compararPre = (x, y) => {
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) return Number(x) - Number(y);
+    if (nx) return -1;
+    if (ny) return 1;
+    return x.localeCompare(y);
+  };
+  const pa = separar(a);
+  const pb = separar(b);
+  const largo = Math.max(pa.numeros.length, pb.numeros.length, 3);
+  for (let i = 0; i < largo; i++) {
+    const na = pa.numeros[i] ?? 0;
+    const nb = pb.numeros[i] ?? 0;
+    if (na < nb) return -1;
+    if (na > nb) return 1;
   }
-  return 0;
+  if (!pa.pre.length && !pb.pre.length) return 0;
+  if (!pa.pre.length) return 1;
+  if (!pb.pre.length) return -1;
+  const comun = Math.min(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < comun; i++) {
+    const orden = compararPre(pa.pre[i], pb.pre[i]);
+    if (orden !== 0) return orden < 0 ? -1 : 1;
+  }
+  if (pa.pre.length === pb.pre.length) return 0;
+  return pa.pre.length < pb.pre.length ? -1 : 1;
 }
 
 export function leerJson(ruta) {

@@ -132,7 +132,14 @@ function dormir(ms: number): Promise<void> {
 
 export async function getCatalog(_forzar = false): Promise<RespuestaCatalogo> {
   await dormir(180);
-  return { catalog: catalogo, source: "mock", offline: false, fetched_at: catalogo.updated_at };
+  return {
+    catalog: catalogo,
+    source: "mock",
+    offline: false,
+    fetched_at: catalogo.updated_at,
+    not_modified: false,
+    checked_at: catalogo.updated_at,
+  };
 }
 
 export async function getInstalled(): Promise<MapaInstalados> {
@@ -166,9 +173,25 @@ export async function installItem(id: string, confirmScripts = false): Promise<v
         : `%LOCALAPPDATA%\\Laucraft\\apps\\${id}`,
     installed_at: new Date().toISOString(),
     install_type: item.install_type,
+    launch: item.launch ?? null,
   };
   guardarInstalados();
   emitir({ id, status: "done", progress: 1, message: "Listo" });
+}
+
+export async function rollbackItem(id: string): Promise<string> {
+  await dormir(150);
+  const actual = instalados[id];
+  if (!actual) throw new Error("El proyecto no está instalado.");
+  const anterior = actual.previous_version ?? "1.0.0";
+  instalados[id] = {
+    ...actual,
+    version: anterior,
+    installed_at: new Date().toISOString(),
+    previous_version: actual.version,
+  };
+  guardarInstalados();
+  return anterior;
 }
 
 export async function uninstallItem(id: string): Promise<void> {
@@ -186,14 +209,28 @@ export async function openItemFolder(id: string): Promise<void> {
   if (!instalados[id]) throw new Error("El proyecto no está instalado.");
 }
 
+export async function openItemData(id: string): Promise<void> {
+  if (!instalados[id]) throw new Error("El proyecto no está instalado.");
+}
+
 export async function getSettings(): Promise<Ajustes> {
   try {
     const raw = localStorage.getItem(CLAVE_AJUSTES);
-    if (raw) return JSON.parse(raw) as Ajustes;
+    if (raw) return { ...ajustesPorDefecto(), ...(JSON.parse(raw) as Partial<Ajustes>) };
   } catch {
     // se usa el valor por defecto
   }
-  return { check_updates_on_start: true };
+  return ajustesPorDefecto();
+}
+
+function ajustesPorDefecto(): Ajustes {
+  return {
+    check_updates_on_start: true,
+    auto_check_minutes: 30,
+    show_notifications: true,
+    close_to_tray: false,
+    check_in_background: false,
+  };
 }
 
 export async function saveSettings(a: Ajustes): Promise<void> {

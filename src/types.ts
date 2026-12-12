@@ -33,6 +33,10 @@ export interface RespuestaCatalogo {
   source: "remote" | "cache" | "mock";
   offline: boolean;
   fetched_at?: string | null;
+  /** La consulta condicional respondió 304: no hubo cambios. */
+  not_modified?: boolean;
+  /** Última vez que se consultó el catálogo, aunque no haya cambiado. */
+  checked_at?: string | null;
 }
 
 export interface Instalado {
@@ -40,6 +44,9 @@ export interface Instalado {
   path: string;
   installed_at: string;
   install_type: TipoInstalacion;
+  launch?: string | null;
+  previous_version?: string | null;
+  previous_path?: string | null;
 }
 
 export type MapaInstalados = Record<string, Instalado>;
@@ -62,6 +69,23 @@ export interface Trabajo {
 
 export interface Ajustes {
   check_updates_on_start: boolean;
+  auto_check_minutes: number;
+  show_notifications: boolean;
+  close_to_tray: boolean;
+  check_in_background: boolean;
+}
+
+export interface Novedad {
+  id: string;
+  name: string;
+  from?: string | null;
+  to: string;
+}
+
+export interface Novedades {
+  nuevos: Novedad[];
+  actualizaciones: Novedad[];
+  offline: boolean;
 }
 
 export interface InfoApp {
@@ -88,10 +112,15 @@ export interface EstadoApp {
   ajustes: Ajustes;
   info: InfoApp | null;
   cargando: boolean;
+  chequeando: boolean;
   error: string | null;
   mostrarAjustes: boolean;
   actualizacionLauncher: { version: string } | null;
   confirmacion: Confirmacion | null;
+  /** Proyectos marcados como NUEVOS hasta abrirlos o descartarlos. */
+  nuevos: string[];
+  /** Proyectos con actualización en la última revisión, para no repetir avisos. */
+  actualizacionesAvisadas: string[];
 }
 
 export interface Confirmacion {

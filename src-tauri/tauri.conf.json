@@ -16,8 +16,8 @@
         "title": "Laucraft",
         "width": 1100,
         "height": 740,
-        "minWidth": 860,
-        "minHeight": 620,
+        "minWidth": 760,
+        "minHeight": 500,
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
@@ -26,7 +26,8 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src ipc: http://ipc.localhost",
+      "devCsp": null
     }
   },
   "bundle": {

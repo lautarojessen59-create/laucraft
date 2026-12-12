@@ -395,12 +395,21 @@ async function publicar(opciones) {
   const tag = `${base.id}-v${base.version}`;
 
   if (!downloadBase) {
-    if (!owner) {
-      owner = ghLogin();
-      repoCompleto = repo.includes("/") ? repo : `${owner}/${repo}`;
+    if (opciones.dryRun || opciones.local) {
+      // Sin --download-base no hay nada que subir: no se consulta GitHub.
+      repoCompleto = repoCompleto || `equipo/${repo}`;
+      downloadBase = `https://example.com/laucraft/${tag}`;
+      console.log(
+        "Aviso: modo de prueba sin --download-base; la URL de descarga es solo un ejemplo.",
+      );
+    } else {
+      if (!owner) {
+        owner = ghLogin();
+        repoCompleto = repo.includes("/") ? repo : `${owner}/${repo}`;
+      }
+      if (!repoCompleto) repoCompleto = `${owner}/${repo}`;
+      downloadBase = `https://github.com/${repoCompleto}/releases/download/${tag}`;
     }
-    if (!repoCompleto) repoCompleto = `${owner}/${repo}`;
-    downloadBase = `https://github.com/${repoCompleto}/releases/download/${tag}`;
   }
   downloadBase = downloadBase.replace(/\/+$/, "");
 

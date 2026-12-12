@@ -34,23 +34,53 @@ export function colorCategoria(c: Categoria): string {
   }[c];
 }
 
-function partesVersion(v: string): number[] {
-  return v
-    .replace(/^v/i, "")
-    .split(/[.+-]/)
-    .slice(0, 3)
-    .map((p) => Number.parseInt(p, 10) || 0);
+interface VersionPartes {
+  numeros: number[];
+  pre: string[];
 }
 
-/** Compara versiones simples (1.2.3). Devuelve -1, 0 o 1. */
+function separarVersion(v: string): VersionPartes {
+  const limpia = String(v ?? "").trim().replace(/^v/i, "").split("+")[0];
+  const [nucleo, pre] = limpia.split("-", 2);
+  return {
+    numeros: nucleo.split(".").map((p) => Number.parseInt(p, 10) || 0),
+    pre: pre ? pre.split(".") : [],
+  };
+}
+
+function compararIdentificadorPre(a: string, b: string): number {
+  const na = /^\d+$/.test(a);
+  const nb = /^\d+$/.test(b);
+  if (na && nb) return Number(a) - Number(b);
+  if (na) return -1;
+  if (nb) return 1;
+  return a.localeCompare(b);
+}
+
+/**
+ * Compara versiones con semver: 1.2.3, 1.2.3-beta.1, v1.2.3.
+ * Devuelve -1, 0 o 1. Una versión con prerelease es menor que la estable.
+ */
 export function compararVersiones(a: string, b: string): number {
-  const pa = partesVersion(a);
-  const pb = partesVersion(b);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] ?? 0) < (pb[i] ?? 0)) return -1;
-    if ((pa[i] ?? 0) > (pb[i] ?? 0)) return 1;
+  const pa = separarVersion(a);
+  const pb = separarVersion(b);
+  const largo = Math.max(pa.numeros.length, pb.numeros.length, 3);
+  for (let i = 0; i < largo; i++) {
+    const na = pa.numeros[i] ?? 0;
+    const nb = pb.numeros[i] ?? 0;
+    if (na < nb) return -1;
+    if (na > nb) return 1;
   }
-  return 0;
+  if (!pa.pre.length && !pb.pre.length) return 0;
+  if (!pa.pre.length) return 1;
+  if (!pb.pre.length) return -1;
+  const comun = Math.min(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < comun; i++) {
+    const orden = compararIdentificadorPre(pa.pre[i], pb.pre[i]);
+    if (orden !== 0) return orden < 0 ? -1 : 1;
+  }
+  if (pa.pre.length === pb.pre.length) return 0;
+  return pa.pre.length < pb.pre.length ? -1 : 1;
 }
 
 export function hayActualizacion(item: ItemCatalogo, instalados: MapaInstalados): boolean {

@@ -30,9 +30,11 @@ import type {
   Categoria,
   Confirmacion,
   EstadoApp,
+  Instalado,
   ItemCatalogo,
   Orden,
   Pantalla,
+  RespuestaCatalogo,
   Vista,
 } from "./types";
 
@@ -48,6 +50,27 @@ function leerVista(): Vista {
   }
 }
 
+function leerLista(clave: string): string[] {
+  try {
+    const raw = localStorage.getItem(clave);
+    const valor = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(valor) ? valor.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function guardarLista(clave: string, valores: string[]): void {
+  try {
+    localStorage.setItem(clave, JSON.stringify(valores));
+  } catch {
+    // sin persistencia: los avisos duran lo que dura la sesión
+  }
+}
+
+const CLAVE_NUEVOS = "laucraft.new.v1";
+const CLAVE_CONOCIDOS = "laucraft.known.v1";
+
 const estado: EstadoApp = {
   pantalla: "biblioteca",
   vista: leerVista(),
@@ -58,13 +81,22 @@ const estado: EstadoApp = {
   instalados: {},
   trabajos: {},
   seleccionado: null,
-  ajustes: { check_updates_on_start: true },
+  ajustes: {
+    check_updates_on_start: true,
+    auto_check_minutes: 30,
+    show_notifications: true,
+    close_to_tray: false,
+    check_in_background: false,
+  },
   info: null,
   cargando: true,
+  chequeando: false,
   error: null,
   mostrarAjustes: false,
   actualizacionLauncher: null,
   confirmacion: null,
+  nuevos: leerLista(CLAVE_NUEVOS),
+  actualizacionesAvisadas: [],
 };
 
 let actualizacionTauri: { version: string; downloadAndInstall: () => Promise<void> } | null = null;
@@ -72,6 +104,9 @@ let raiz: HTMLElement;
 let contenido: HTMLElement;
 let overlay: HTMLElement;
 let toasts: HTMLElement;
+let intervaloSinTareas: number | null = null;
+let offlineAvisado = false;
+let actualizandoTodo = false;
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -93,19 +128,66 @@ function toast(mensaje: string, tipo: "info" | "ok" | "error" = "info"): void {
   el.textContent = mensaje;
   toasts.appendChild(el);
   while (toasts.children.length > 4) toasts.firstElementChild?.remove();
-  setTimeout(() => el.remove(), 4500);
+  setTimeout(() => el.remove(), tipo === "error" ? 7000 : 4500);
+}
+
+/** Abre el diálogo de confirmación y deja el foco en Cancelar. */
+function pedirConfirmacion(confirmacion: Confirmacion, render: "overlays" | "todo" = "overlays"): void {
+  estado.confirmacion = confirmacion;
+  if (render === "todo") renderTodo();
+  else renderOverlays();
+  requestAnimationFrame(() => {
+    overlay.querySelector<HTMLElement>('[data-action="confirm-cancel"]')?.focus();
+  });
+}
+
+function marcarVisto(id: string): void {
+  if (!estado.nuevos.includes(id)) return;
+  estado.nuevos = estado.nuevos.filter((x) => x !== id);
+  guardarLista(CLAVE_NUEVOS, estado.nuevos);
+}
+
+function itemFantasma(id: string, inst: Instalado): ItemCatalogo {
+  return {
+    id,
+    name: id,
+    description: t("orphan_description"),
+    icon: null,
+    category: inst.install_type === "config" ? "config" : "app",
+    version: inst.version,
+    download: "",
+    sha256: "",
+    install_type: inst.install_type,
+    launch: inst.launch ?? null,
+    requirements: [],
+    changelog: "",
+    author: null,
+    size: null,
+    updated_at: inst.installed_at,
+  };
 }
 
 function itemPorId(id: string | null | undefined): ItemCatalogo | null {
   if (!id) return null;
-  return estado.catalogo?.catalog.items.find((i) => i.id === id) ?? null;
+  const delCatalogo = estado.catalogo?.catalog.items.find((i) => i.id === id);
+  if (delCatalogo) return delCatalogo;
+  const instalado = estado.instalados[id];
+  return instalado ? itemFantasma(id, instalado) : null;
 }
 
 function itemsVisibles(): ItemCatalogo[] {
-  let lista = estado.catalogo?.catalog.items ?? [];
+  const catalogo = estado.catalogo?.catalog.items ?? [];
+  let lista: ItemCatalogo[];
   if (estado.pantalla === "biblioteca") {
-    lista = lista.filter((i) => !!estado.instalados[i.id]);
+    lista = catalogo.filter((i) => !!estado.instalados[i.id]);
+    const conocidos = new Set(catalogo.map((i) => i.id));
+    for (const [id, inst] of Object.entries(estado.instalados)) {
+      if (!conocidos.has(id)) lista.push(itemFantasma(id, inst));
+    }
+  } else {
+    lista = [...catalogo];
   }
+
   const q = estado.busqueda.trim().toLowerCase();
   if (q) {
     lista = lista.filter(
@@ -178,6 +260,29 @@ function estadoDeItem(item: ItemCatalogo): EstadoVista {
 
 function actualizaciones(): ItemCatalogo[] {
   return (estado.catalogo?.catalog.items ?? []).filter((i) => hayActualizacion(i, estado.instalados));
+}
+
+/** Guarda los IDs nuevos desde la última revisión y devuelve los detectados. */
+function sincronizarNuevos(items: ItemCatalogo[]): string[] {
+  const ids = items.map((i) => i.id);
+  const conocidos = new Set(leerLista(CLAVE_CONOCIDOS));
+  const hayBase = localStorage.getItem(CLAVE_CONOCIDOS) !== null;
+  const detectados = hayBase ? ids.filter((id) => !conocidos.has(id)) : [];
+  if (detectados.length) {
+    estado.nuevos = [...new Set([...estado.nuevos, ...detectados])];
+  }
+  const vigentes = new Set(ids);
+  estado.nuevos = estado.nuevos.filter((id) => vigentes.has(id));
+  guardarLista(CLAVE_NUEVOS, estado.nuevos);
+  guardarLista(CLAVE_CONOCIDOS, ids);
+  return detectados;
+}
+
+function resumenNovedades(nuevos: number, actualizaciones: number): string {
+  const partes: string[] = [];
+  if (nuevos > 0) partes.push(t("notify_new", { n: nuevos }));
+  if (actualizaciones > 0) partes.push(t("notify_updates", { n: actualizaciones }));
+  return partes.join(" ");
 }
 
 // ---------------------------------------------------------------------------
@@ -269,13 +374,38 @@ function crearShell(): void {
       if (el.id === "sort") {
         estado.orden = el.value as Orden;
         renderContenido();
-      } else if (el.id === "category") {
+        return;
+      }
+      if (el.id === "category") {
         estado.categoria = el.value as Categoria | "todas";
         renderContenido();
-      } else if (el.dataset.setting === "check_updates_on_start") {
-        estado.ajustes.check_updates_on_start = (el as HTMLInputElement).checked;
-        void api.saveSettings(estado.ajustes).catch((err) => toast(errorTexto(err), "error"));
+        return;
       }
+      const clave = el.dataset.setting as keyof Ajustes | undefined;
+      if (!clave) return;
+      const anterior = { ...estado.ajustes };
+      if (clave === "auto_check_minutes" && el instanceof HTMLSelectElement) {
+        estado.ajustes.auto_check_minutes = Number(el.value) || 0;
+      } else if (clave === "check_updates_on_start") {
+        estado.ajustes.check_updates_on_start = (el as HTMLInputElement).checked;
+      } else if (clave === "show_notifications") {
+        estado.ajustes.show_notifications = (el as HTMLInputElement).checked;
+      } else if (clave === "close_to_tray") {
+        estado.ajustes.close_to_tray = (el as HTMLInputElement).checked;
+      } else if (clave === "check_in_background") {
+        estado.ajustes.check_in_background = (el as HTMLInputElement).checked;
+      }
+      void api
+        .saveSettings(estado.ajustes)
+        .then(() => {
+          if (clave === "auto_check_minutes") programarRevision();
+          toast(t("settings_saved"), "ok");
+        })
+        .catch((err) => {
+          estado.ajustes = anterior;
+          renderOverlays();
+          toast(errorTexto(err), "error");
+        });
     },
     true,
   );
@@ -302,7 +432,14 @@ function renderBarra(): void {
   const n = actualizaciones().length;
   if (btnTodo) {
     btnTodo.hidden = n === 0;
-    btnTodo.textContent = t("update_all", { n });
+    btnTodo.disabled = actualizandoTodo || estado.chequeando;
+    btnTodo.textContent = actualizandoTodo ? t("updating_all_button") : t("update_all", { n });
+  }
+
+  const refresh = document.querySelector('[data-action="refresh"]') as HTMLButtonElement | null;
+  if (refresh) {
+    refresh.disabled = estado.chequeando;
+    refresh.classList.toggle("is-busy", estado.chequeando);
   }
 
   const sort = document.getElementById("sort") as HTMLSelectElement | null;
@@ -319,6 +456,17 @@ function bannerHTML(): string {
   let html = "";
   if (estado.catalogo?.offline) {
     html += `<div class="banner banner-warn">${icon("alert", 14)}<span>${t("offline_banner")}</span></div>`;
+  }
+  if (estado.catalogo && estado.nuevos.length) {
+    html += `<div class="banner banner-accent">${icon("package", 14)}<span>${t("banner_new", { n: estado.nuevos.length })}</span><button class="btn btn-accent btn-small" data-action="tab" data-screen="catalogo">${t("banner_see")}</button></div>`;
+  }
+  const ups = actualizaciones();
+  if (ups.length === 1) {
+    const item = ups[0];
+    const inst = estado.instalados[item.id];
+    html += `<div class="banner banner-update">${icon("arrowup", 14)}<span>${t("banner_update_one", { name: item.name, from: inst?.version ?? "—", to: item.version })}</span><button class="btn btn-small btn-outline" data-action="detail" data-id="${item.id}">${t("banner_changes")}</button></div>`;
+  } else if (ups.length > 1) {
+    html += `<div class="banner banner-update">${icon("arrowup", 14)}<span>${t("banner_update_many", { n: ups.length })}</span><button class="btn btn-small btn-outline" data-action="update-all">${t("update_all", { n: ups.length })}</button></div>`;
   }
   if (estado.actualizacionLauncher) {
     html += `<div class="banner banner-accent">${icon("arrowup", 14)}<span>${t("launcher_update", { version: estado.actualizacionLauncher.version })}</span><button class="btn btn-accent btn-small" data-action="install-launcher">${t("launcher_update_action")}</button></div>`;
@@ -338,15 +486,16 @@ function vacio(titulo: string, texto: string, extra = ""): string {
 function renderContenido(): void {
   if (!contenido) return;
   const scroll = contenido.scrollTop;
+  contenido.setAttribute("aria-busy", String(estado.cargando || estado.chequeando));
   let html = bannerHTML();
 
   if (estado.cargando) {
-    html += `<div class="loading">${icon("refresh", 18)} ${t("loading")}</div>`;
+    html += `<div class="loading" role="status" aria-live="polite">${icon("refresh", 18)} ${t("loading")}</div>`;
     contenido.innerHTML = html;
     return;
   }
 
-  if (estado.error && !estado.catalogo) {
+  if (estado.error && !estado.catalogo && estado.pantalla === "catalogo") {
     html += `<div class="errorbox">
       <span class="empty-icon">${icon("alert", 24)}</span>
       <h2>${t("empty_catalog_offline_title")}</h2>
@@ -373,7 +522,15 @@ function renderContenido(): void {
 
   if (estado.vista === "grid") {
     html += `<div class="grid">${items
-      .map((i) => tarjeta(i, estado.instalados[i.id], estadoDeItem(i), estado.trabajos[i.id]))
+      .map((i) =>
+        tarjeta(
+          i,
+          estado.instalados[i.id],
+          estadoDeItem(i),
+          estado.trabajos[i.id],
+          estado.nuevos.includes(i.id),
+        ),
+      )
       .join("")}</div>`;
   } else {
     html += `<div class="table">
@@ -384,7 +541,17 @@ function renderContenido(): void {
         <span class="th-cat">${t("category_label")}</span>
         <span class="th-actions"></span>
       </div>
-      ${items.map((i) => filaTabla(i, estado.instalados[i.id], estadoDeItem(i), estado.trabajos[i.id])).join("")}
+      ${items
+        .map((i) =>
+          filaTabla(
+            i,
+            estado.instalados[i.id],
+            estadoDeItem(i),
+            estado.trabajos[i.id],
+            estado.nuevos.includes(i.id),
+          ),
+        )
+        .join("")}
     </div>`;
   }
 
@@ -422,17 +589,23 @@ function renderStatus(): void {
   const updated = document.getElementById("status-updated");
   const version = document.getElementById("status-version");
   if (source) {
-    source.textContent =
-      estado.catalogo?.source === "remote"
-        ? t("status_bar_source_remote")
-        : estado.catalogo?.source === "cache"
-          ? t("status_bar_source_cache")
-          : t("status_bar_source_mock");
+    source.textContent = !estado.catalogo
+      ? ""
+      : estado.catalogo.offline
+        ? t("status_bar_source_offline")
+        : estado.catalogo.source === "mock"
+          ? t("status_bar_source_mock")
+          : estado.catalogo.source === "cache"
+            ? t("status_bar_source_cache")
+            : t("status_bar_source_remote");
   }
   if (updated) {
-    updated.textContent = estado.catalogo?.fetched_at
-      ? t("status_bar_checked", { date: fechaCorta(estado.catalogo.fetched_at) })
-      : "";
+    const fecha = estado.catalogo?.checked_at ?? estado.catalogo?.fetched_at;
+    updated.textContent = estado.chequeando
+      ? t("checking_catalog")
+      : fecha
+        ? t("status_bar_checked", { date: fechaCorta(fecha) })
+        : "";
   }
   if (version) version.textContent = t("status_bar_version", { version: estado.info?.version ?? "0.1.0" });
 }
@@ -445,6 +618,24 @@ function renderTodo(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Revisión automática
+// ---------------------------------------------------------------------------
+
+function programarRevision(): void {
+  if (intervaloSinTareas !== null) {
+    clearInterval(intervaloSinTareas);
+    intervaloSinTareas = null;
+  }
+  const minutos = estado.ajustes.auto_check_minutes;
+  if (minutos > 0) {
+    intervaloSinTareas = window.setInterval(
+      () => void refrescarCatalogo(false),
+      Math.max(1, minutos) * 60_000,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Acciones
 // ---------------------------------------------------------------------------
 
@@ -453,38 +644,108 @@ async function cargar(): Promise<void> {
   estado.error = null;
   renderContenido();
 
-  const [cat, inst, aj, info] = await Promise.allSettled([
-    api.getCatalog(true),
+  const [inst, aj, info] = await Promise.allSettled([
     api.getInstalled(),
     api.getSettings(),
     api.getAppInfo(),
   ]);
-
-  if (cat.status === "fulfilled") estado.catalogo = cat.value;
-  else estado.error = errorTexto(cat.reason);
   if (inst.status === "fulfilled") estado.instalados = inst.value;
   if (aj.status === "fulfilled") estado.ajustes = aj.value;
   if (info.status === "fulfilled") estado.info = info.value;
 
+  try {
+    let respuesta: RespuestaCatalogo;
+    if (estado.ajustes.check_updates_on_start) {
+      // Consulta condicional: si el catálogo no cambió, GitHub responde 304.
+      respuesta = await api.getCatalog(false);
+    } else {
+      try {
+        respuesta = await api.getCachedCatalog();
+      } catch {
+        respuesta = await api.getCatalog(false);
+      }
+    }
+    sincronizarNuevos(respuesta.catalog.items);
+    estado.catalogo = respuesta;
+    estado.actualizacionesAvisadas = actualizaciones().map((i) => i.id);
+  } catch (e) {
+    estado.error = errorTexto(e);
+  }
+
   estado.cargando = false;
   renderTodo();
+  programarRevision();
 
   if (estado.ajustes.check_updates_on_start) {
     setTimeout(() => void verificarLauncher(false), 1800);
   }
+
+  try {
+    const pendientes = await api.getPendingNotices();
+    if (pendientes) {
+      const vigentes = new Set((estado.catalogo?.catalog.items ?? []).map((i) => i.id));
+      const nuevos = pendientes.nuevos.map((n) => n.id).filter((id) => vigentes.has(id));
+      if (nuevos.length) {
+        estado.nuevos = [...new Set([...estado.nuevos, ...nuevos])];
+        guardarLista(CLAVE_NUEVOS, estado.nuevos);
+        renderContenido();
+      }
+      const total = pendientes.nuevos.length + pendientes.actualizaciones.length;
+      if (total > 0 && estado.ajustes.show_notifications) {
+        toast(t("background_notice", { n: total }), "info");
+        void api
+          .notify(t("notify_title"), resumenNovedades(pendientes.nuevos.length, pendientes.actualizaciones.length))
+          .catch(() => {});
+      }
+    }
+  } catch {
+    // La revisión en segundo plano es opcional.
+  }
 }
 
-async function refrescarCatalogo(): Promise<void> {
+async function refrescarCatalogo(manual: boolean): Promise<void> {
+  if (estado.chequeando) return;
+  const previas = new Set(actualizaciones().map((i) => i.id));
+  estado.chequeando = true;
+  renderTodo();
+
   try {
-    const respuesta = await api.getCatalog(true);
+    const respuesta = await api.getCatalog(manual);
+    const detectados = sincronizarNuevos(respuesta.catalog.items);
     estado.catalogo = respuesta;
     estado.error = null;
-    toast(respuesta.offline ? t("offline_banner") : t("catalog_updated"), respuesta.offline ? "info" : "ok");
+    await actualizarInstalados();
+
+    const actuales = actualizaciones();
+    const nuevasActualizaciones = actuales.filter((i) => !previas.has(i.id));
+    estado.actualizacionesAvisadas = actuales.map((i) => i.id);
+    const hay = detectados.length > 0 || nuevasActualizaciones.length > 0;
+
+    if (hay) {
+      const texto = resumenNovedades(detectados.length, nuevasActualizaciones.length);
+      toast(texto, "ok");
+      if (!respuesta.offline) {
+        void api.notify(t("notify_title"), texto).catch(() => {});
+      }
+    } else if (manual) {
+      toast(
+        respuesta.offline ? t("offline_banner") : t("catalog_updated"),
+        respuesta.offline ? "info" : "ok",
+      );
+    }
+
+    if (respuesta.offline && !offlineAvisado) {
+      offlineAvisado = true;
+      if (!manual) toast(t("offline_banner"), "info");
+    }
+    if (!respuesta.offline) offlineAvisado = false;
   } catch (e) {
     estado.error = errorTexto(e);
-    toast(t("catalog_error", { error: estado.error }), "error");
+    if (manual) toast(t("catalog_error", { error: estado.error }), "error");
+  } finally {
+    estado.chequeando = false;
+    renderTodo();
   }
-  renderTodo();
 }
 
 async function actualizarInstalados(): Promise<void> {
@@ -495,20 +756,25 @@ async function actualizarInstalados(): Promise<void> {
   }
 }
 
-async function instalar(item: ItemCatalogo, confirmScripts = false, silencioso = false): Promise<void> {
+async function instalar(
+  item: ItemCatalogo,
+  confirmScripts = false,
+  silencioso = false,
+): Promise<"ok" | "error" | "in-use"> {
   const yaEstaba = !!estado.instalados[item.id];
   const necesitaConfirmar = item.install_type === "script" || (item.scripts?.length ?? 0) > 0;
   if (necesitaConfirmar && !confirmScripts) {
-    estado.confirmacion = {
+    pedirConfirmacion({
       titulo: t("confirm_script_title"),
       texto: t("confirm_script_text", { name: item.name }),
       detalle: item.scripts?.join(", ") ?? "",
       boton: t("confirm_script_button"),
       peligro: true,
-      alConfirmar: () => instalar(item, true, silencioso),
-    };
-    renderOverlays();
-    return;
+      alConfirmar: async () => {
+        await instalar(item, true, silencioso);
+      },
+    });
+    return "error";
   }
 
   estado.trabajos[item.id] = {
@@ -520,21 +786,54 @@ async function instalar(item: ItemCatalogo, confirmScripts = false, silencioso =
   renderContenido();
 
   try {
-    await api.installItem(item.id, confirmScripts);
+    await api.installItem(item.id, confirmScripts, item.version);
+    marcarVisto(item.id);
     await actualizarInstalados();
     if (!silencioso) {
       toast(yaEstaba ? t("updating_ok", { name: item.name }) : t("installing_ok", { name: item.name }), "ok");
     }
+    renderTodo();
+    return "ok";
   } catch (e) {
+    const mensaje = errorTexto(e);
+    if (mensaje.startsWith("EN_USO:")) {
+      const nombres = mensaje.slice("EN_USO:".length).split(",").filter(Boolean);
+      delete estado.trabajos[item.id];
+      estado.confirmacion = {
+        titulo: t("in_use_title", { name: item.name }),
+        texto: t("in_use_text", { apps: nombres.join(", ") }),
+        boton: t("in_use_button"),
+        peligro: true,
+        alConfirmar: async () => {
+          try {
+            await api.closeItem(item.id);
+            await new Promise((r) => setTimeout(r, 900));
+            await instalar(item, confirmScripts, silencioso);
+          } catch (err) {
+            toast(t("in_use_error", { error: errorTexto(err) }), "error");
+            renderTodo();
+          }
+        },
+      };
+      renderTodo();
+      requestAnimationFrame(() => {
+        overlay.querySelector<HTMLElement>('[data-action="confirm-cancel"]')?.focus();
+      });
+      return "in-use";
+    }
+
     estado.trabajos[item.id] = {
       id: item.id,
       status: "error",
       progress: 0,
-      message: errorTexto(e),
+      message: mensaje,
     };
-    toast(t("install_error", { name: item.name, error: errorTexto(e) }), "error");
+    if (!silencioso) {
+      toast(t("install_error", { name: item.name, error: mensaje }), "error");
+    }
+    renderTodo();
+    return "error";
   }
-  renderTodo();
 }
 
 async function abrir(item: ItemCatalogo): Promise<void> {
@@ -554,10 +853,20 @@ async function abrirCarpeta(item: ItemCatalogo): Promise<void> {
   }
 }
 
+async function abrirDatos(item: ItemCatalogo): Promise<void> {
+  try {
+    await api.openItemData(item.id);
+    if (api.usandoMock) toast(t("detail_open_data") + " (demo)", "info");
+  } catch (e) {
+    toast(errorTexto(e), "error");
+  }
+}
+
 function pedirDesinstalar(item: ItemCatalogo): void {
-  estado.confirmacion = {
+  pedirConfirmacion({
     titulo: t("confirm_uninstall_title", { name: item.name }),
     texto: t("confirm_uninstall_text"),
+    detalle: t("confirm_uninstall_data"),
     boton: t("confirm_uninstall_button"),
     peligro: true,
     alConfirmar: async () => {
@@ -571,17 +880,64 @@ function pedirDesinstalar(item: ItemCatalogo): void {
       }
       renderTodo();
     },
-  };
-  renderOverlays();
+  });
+}
+
+function pedirVolver(item: ItemCatalogo): void {
+  const inst = estado.instalados[item.id];
+  if (!inst?.previous_version) return;
+  pedirConfirmacion({
+    titulo: t("confirm_rollback_title", { name: item.name }),
+    texto: t("confirm_rollback_text", { version: inst.previous_version }),
+    boton: t("confirm_rollback_button"),
+    alConfirmar: async () => {
+      try {
+        const version = await api.rollbackItem(item.id);
+        await actualizarInstalados();
+        toast(t("rollback_ok", { name: item.name, version }), "ok");
+      } catch (e) {
+        const mensaje = errorTexto(e);
+        if (mensaje.startsWith("EN_USO:")) {
+          const nombres = mensaje.slice("EN_USO:".length).split(",").filter(Boolean);
+          estado.confirmacion = {
+            titulo: t("in_use_title", { name: item.name }),
+            texto: t("in_use_text", { apps: nombres.join(", ") }),
+            boton: t("in_use_button"),
+            peligro: true,
+            alConfirmar: async () => {
+              try {
+                await api.closeItem(item.id);
+                await new Promise((r) => setTimeout(r, 900));
+                const version = await api.rollbackItem(item.id);
+                await actualizarInstalados();
+                toast(t("rollback_ok", { name: item.name, version }), "ok");
+              } catch (err) {
+                toast(t("in_use_error", { error: errorTexto(err) }), "error");
+              }
+              renderTodo();
+            },
+          };
+          renderTodo();
+          requestAnimationFrame(() => {
+            overlay.querySelector<HTMLElement>('[data-action="confirm-cancel"]')?.focus();
+          });
+          return;
+        }
+        toast(t("rollback_error", { error: mensaje }), "error");
+      }
+      renderTodo();
+    },
+  });
 }
 
 function actualizarTodo(): void {
+  if (actualizandoTodo) return;
   const lista = actualizaciones();
   if (!lista.length) return;
   const conScripts = lista.filter(
     (i) => i.install_type === "script" || (i.scripts?.length ?? 0) > 0,
   );
-  estado.confirmacion = {
+  pedirConfirmacion({
     titulo: t("confirm_update_all_title", { n: lista.length }),
     texto: t("confirm_update_all_text"),
     detalle: conScripts.length
@@ -589,14 +945,39 @@ function actualizarTodo(): void {
       : undefined,
     boton: t("confirm_update_all_button"),
     alConfirmar: async () => {
+      if (actualizandoTodo) return;
+      actualizandoTodo = true;
+      renderBarra();
+      let ok = 0;
+      const fallidos: string[] = [];
+      let abierto: string | null = null;
       for (const item of lista) {
         const ejecutaScripts = conScripts.some((i) => i.id === item.id);
-        await instalar(item, ejecutaScripts, true);
+        const resultado = await instalar(item, ejecutaScripts, true);
+        if (resultado === "ok") ok += 1;
+        else {
+          fallidos.push(item.name);
+          if (resultado === "in-use") {
+            abierto = item.name;
+            break;
+          }
+        }
+        renderBarra();
       }
-      toast(t("catalog_updated"), "ok");
+      actualizandoTodo = false;
+      if (abierto) {
+        toast(t("update_all_in_use", { ok, total: lista.length, name: abierto }), "error");
+      } else if (fallidos.length) {
+        toast(
+          t("update_all_partial", { ok, total: lista.length, names: fallidos.join(", ") }),
+          "error",
+        );
+      } else {
+        toast(t("update_all_ok", { n: ok }), "ok");
+      }
+      renderTodo();
     },
-  };
-  renderOverlays();
+  });
 }
 
 async function accionVentana(accion: "min" | "max" | "close"): Promise<void> {
@@ -663,12 +1044,22 @@ function cerrarDetalle(): void {
   });
 }
 
+function cerrarAjustes(): void {
+  estado.mostrarAjustes = false;
+  renderOverlays();
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>('[data-action="settings"]')?.focus();
+  });
+}
+
 function navegarDetalle(dir: "prev" | "next"): void {
   const lista = itemsVisibles();
   const actual = lista.findIndex((i) => i.id === estado.seleccionado);
   const destino = dir === "prev" ? actual - 1 : actual + 1;
   if (actual < 0 || destino < 0 || destino >= lista.length) return;
   estado.seleccionado = lista[destino].id;
+  marcarVisto(lista[destino].id);
+  renderContenido();
   renderOverlays();
   requestAnimationFrame(() => overlay.querySelector<HTMLElement>(".detail-close")?.focus());
 }
@@ -682,8 +1073,7 @@ function manejarClick(e: MouseEvent): void {
     return;
   }
   if (target.classList.contains("scrim-settings")) {
-    estado.mostrarAjustes = false;
-    renderOverlays();
+    cerrarAjustes();
     return;
   }
   if (target.classList.contains("scrim-confirm")) {
@@ -721,7 +1111,8 @@ function manejarClick(e: MouseEvent): void {
       break;
     }
     case "refresh":
-      void refrescarCatalogo();
+    case "check-catalog":
+      void refrescarCatalogo(true);
       break;
     case "retry-catalog":
       void cargar();
@@ -732,11 +1123,13 @@ function manejarClick(e: MouseEvent): void {
       requestAnimationFrame(() => overlay.querySelector<HTMLElement>(".modal-close")?.focus());
       break;
     case "close-settings":
-      estado.mostrarAjustes = false;
-      renderOverlays();
+      cerrarAjustes();
       break;
     case "open-apps-folder":
       void api.openAppsFolder().catch((err) => toast(errorTexto(err), "error"));
+      break;
+    case "open-data-folder":
+      void api.openDataFolder().catch((err) => toast(errorTexto(err), "error"));
       break;
     case "check-launcher":
       void verificarLauncher(true);
@@ -744,9 +1137,20 @@ function manejarClick(e: MouseEvent): void {
     case "install-launcher":
       void instalarLauncher();
       break;
+    case "dismiss-new":
+      if (id) {
+        marcarVisto(id);
+        renderTodo();
+        requestAnimationFrame(() => {
+          contenido.querySelector<HTMLElement>(`[data-action="detail"][data-id="${id}"]`)?.focus();
+        });
+      }
+      break;
     case "detail":
       if (item) {
         estado.seleccionado = item.id;
+        marcarVisto(item.id);
+        renderContenido();
         renderOverlays();
         requestAnimationFrame(() => overlay.querySelector<HTMLElement>(".detail-close")?.focus());
       }
@@ -768,6 +1172,12 @@ function manejarClick(e: MouseEvent): void {
     }
     case "folder":
       if (item) void abrirCarpeta(item);
+      break;
+    case "open-data":
+      if (item) void abrirDatos(item);
+      break;
+    case "rollback":
+      if (item) pedirVolver(item);
       break;
     case "uninstall":
       if (item) pedirDesinstalar(item);
@@ -798,14 +1208,48 @@ function manejarClick(e: MouseEvent): void {
   }
 }
 
+function trampaFoco(e: KeyboardEvent): boolean {
+  const dialogos = overlay?.querySelectorAll<HTMLElement>('[role="alertdialog"], [role="dialog"]');
+  if (!dialogos?.length) return false;
+  const activo = dialogos[dialogos.length - 1];
+  const focusables = Array.from(
+    activo.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.offsetParent !== null);
+  if (!focusables.length) {
+    e.preventDefault();
+    return true;
+  }
+  const primero = focusables[0];
+  const ultimo = focusables[focusables.length - 1];
+  if (!activo.contains(document.activeElement)) {
+    e.preventDefault();
+    primero.focus();
+    return true;
+  }
+  if (e.shiftKey && document.activeElement === primero) {
+    e.preventDefault();
+    ultimo.focus();
+    return true;
+  }
+  if (!e.shiftKey && document.activeElement === ultimo) {
+    e.preventDefault();
+    primero.focus();
+    return true;
+  }
+  return true;
+}
+
 function manejarTeclado(e: KeyboardEvent): void {
+  if (e.key === "Tab" && trampaFoco(e)) return;
+
   if (e.key === "Escape") {
     if (estado.confirmacion) {
       estado.confirmacion = null;
       renderOverlays();
     } else if (estado.mostrarAjustes) {
-      estado.mostrarAjustes = false;
-      renderOverlays();
+      cerrarAjustes();
     } else if (estado.seleccionado) {
       cerrarDetalle();
     }
@@ -825,6 +1269,20 @@ function manejarTeclado(e: KeyboardEvent): void {
     }
   }
 
+  // Las pestañas se cambian con las flechas, como un tablist real.
+  const pestana = (e.target as HTMLElement)?.closest<HTMLElement>('[role="tab"]');
+  if (pestana && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    const nueva: Pantalla = estado.pantalla === "biblioteca" ? "catalogo" : "biblioteca";
+    estado.pantalla = nueva;
+    estado.seleccionado = null;
+    renderTodo();
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[role="tab"][data-screen="${nueva}"]`)?.focus();
+    });
+    return;
+  }
+
   // Enter o espacio sobre una tarjeta abre el detalle.
   if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement)?.getAttribute("role") === "button") {
     e.preventDefault();
@@ -841,6 +1299,9 @@ document.addEventListener("click", manejarClick);
 document.addEventListener("keydown", manejarTeclado);
 
 api.subscribeJobs((job) => {
+  // El aviso de «está abierto» lo maneja el diálogo de instalación; si además
+  // se pinta como error, la tarjeta queda en ERROR detrás del diálogo.
+  if (job.status === "error" && job.message.startsWith("EN_USO:")) return;
   estado.trabajos[job.id] = job;
   if (job.status === "done") {
     void actualizarInstalados().then(() => renderTodo());
@@ -852,6 +1313,10 @@ api.subscribeJobs((job) => {
     }, 2200);
   }
   renderContenido();
+});
+
+api.subscribeTrayCheck(() => {
+  void refrescarCatalogo(true);
 });
 
 void cargar();

@@ -179,6 +179,15 @@ input:focus-visible,
   color: var(--ink);
 }
 
+.iconbtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.iconbtn.is-busy .icon {
+  animation: spin 1s linear infinite;
+}
+
 .wincontrols {
   display: flex;
   height: 100%;
@@ -507,12 +516,18 @@ select:hover {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   border: 1px solid;
   padding: 8px 12px;
   margin-bottom: 12px;
   font-family: var(--font-mono);
   font-size: 9.5px;
   letter-spacing: 0.04em;
+}
+
+.banner > span {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .banner-warn {
@@ -525,6 +540,12 @@ select:hover {
   color: var(--accent);
   border-color: rgba(91, 227, 138, 0.4);
   background: rgba(91, 227, 138, 0.05);
+}
+
+.banner-update {
+  color: var(--warn);
+  border-color: rgba(255, 194, 75, 0.4);
+  background: rgba(255, 194, 75, 0.05);
 }
 
 .banner .btn {
@@ -613,6 +634,43 @@ select:hover {
 
 .card.is-update .card-top {
   background: rgba(255, 194, 75, 0.035);
+}
+
+.card.is-new .card-top {
+  background: rgba(91, 227, 138, 0.05);
+}
+
+.card-top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.badge-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid rgba(91, 227, 138, 0.55);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.badge-new:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.badge-table {
+  height: 20px;
 }
 
 .card-cat {
@@ -890,8 +948,9 @@ select:hover {
 
 .td-status {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
 }
 
@@ -1038,8 +1097,14 @@ select:hover {
   color: var(--muted);
 }
 
+.statusbar #status-updated {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .status-right {
   margin-left: auto;
+  flex: 0 0 auto;
 }
 
 /* ----------------------------------------------------------------- detail */
@@ -1125,6 +1190,7 @@ select:hover {
   line-height: 1.02;
   letter-spacing: -0.02em;
   color: var(--item-accent);
+  overflow-wrap: anywhere;
 }
 
 .detail-tagline {
@@ -1146,6 +1212,7 @@ select:hover {
   display: flex;
   gap: 8px;
   margin-top: 18px;
+  flex-wrap: wrap;
 }
 
 .detail-primary {
@@ -1254,10 +1321,6 @@ select:hover {
   z-index: 60;
 }
 
-.scrim-confirm {
-  z-index: 70;
-}
-
 .modal {
   width: min(820px, 100%);
   max-height: calc(100vh - 44px);
@@ -1322,6 +1385,25 @@ select:hover {
 
 .panel .section-label {
   margin-bottom: 2px;
+}
+
+.panel-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.field-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.field-inline select {
+  height: 30px;
+  min-width: 130px;
 }
 
 .field-label {
@@ -1402,6 +1484,11 @@ select:hover {
 .switch input:checked + .track .knob {
   transform: translateX(16px);
   background: var(--accent-ink);
+}
+
+.switch input:focus-visible + .track {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .kv {
@@ -1620,6 +1707,15 @@ select:hover {
 @media (max-width: 780px) {
   .content {
     padding: 14px;
+  }
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail-titles h1 {
+    font-size: 26px;
+  }
+  .detail-actions .btn-tall {
+    flex: 1 1 auto;
   }
   .thead {
     display: none;

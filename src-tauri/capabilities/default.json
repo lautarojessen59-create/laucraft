@@ -13,6 +13,8 @@
     "opener:default",
     "dialog:default",
     "updater:default",
-    "process:default"
+    "process:default",
+    "notification:default",
+    "window-state:default"
   ]
 }
