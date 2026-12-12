@@ -33,6 +33,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -130,9 +134,9 @@ input:focus-visible,
 }
 
 .wordmark {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
 }
 
 .top-divider {
@@ -144,7 +148,7 @@ input:focus-visible,
 
 .suite {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.22em;
   color: var(--faint);
   white-space: nowrap;
@@ -368,7 +372,7 @@ select:hover {
   background: transparent;
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -530,18 +534,28 @@ select:hover {
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  border: 1px solid var(--line);
-  background: var(--line);
+  gap: 0;
 }
 
+/* Bordes compartidos: cada tarjeta conserva su marco de 1 px y las tarjetas
+   vecinas se solapan 1 px para que la línea no se duplique. Así una grilla con
+   cantidad impar no deja una celda vacía pintada con el color de las líneas. */
 .card {
   background: var(--surface);
+  border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-height: 302px;
   transition: background 120ms ease;
   position: relative;
+}
+
+.card:nth-child(2n) {
+  margin-left: -1px;
+}
+
+.card:nth-child(n + 3) {
+  margin-top: -1px;
 }
 
 .card:hover {
@@ -554,6 +568,12 @@ select:hover {
   display: flex;
   flex-direction: column;
   flex: 1;
+}
+
+.card-main:focus-visible,
+.td-detail:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -3px;
 }
 
 .card-top {
@@ -680,13 +700,13 @@ select:hover {
 .card-desc {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 36px;
+  min-height: 39px;
 }
 
 .card-meta {
@@ -699,7 +719,7 @@ select:hover {
 
 .meta-text {
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 9px;
   color: var(--faint);
   letter-spacing: 0.02em;
 }
@@ -710,7 +730,7 @@ select:hover {
   border: 1px solid;
   padding: 3px 6px;
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 500;
   letter-spacing: 0.08em;
   line-height: 1;
@@ -1007,7 +1027,7 @@ select:hover {
   gap: 8px;
   padding: 0 14px;
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 0.06em;
   color: var(--faint);
   white-space: nowrap;
@@ -1036,9 +1056,13 @@ select:hover {
   animation: fadeIn 140ms ease-out;
 }
 
+.scrim-detail {
+  padding: 40px 52px;
+}
+
 .detail {
-  width: min(1000px, 100%);
-  max-height: calc(100vh - 44px);
+  width: min(1100px, 100%);
+  max-height: calc(100vh - 80px);
   background: var(--bg);
   border: 2px solid var(--item-accent);
   display: flex;
@@ -1072,9 +1096,14 @@ select:hover {
 }
 
 .detail-nav .btn-square {
-  width: 34px;
-  height: 30px;
-  flex-basis: 34px;
+  width: 44px;
+  height: 36px;
+  flex-basis: 44px;
+}
+
+.detail-nav .btn-square:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .detail-identity {
@@ -1544,6 +1573,9 @@ select:hover {
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .card:nth-child(2n) {
+    margin-left: 0;
+  }
   .suite {
     display: none;
   }
@@ -1566,6 +1598,21 @@ select:hover {
   }
   .tab {
     padding: 0 11px;
+  }
+  .scrim-detail {
+    padding: 16px;
+  }
+  .detail {
+    max-height: calc(100vh - 32px);
+  }
+  .detail-head {
+    padding: 18px 20px 16px;
+  }
+  .detail-body {
+    padding: 22px 20px;
+  }
+  .info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

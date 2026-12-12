@@ -156,6 +156,8 @@ export function detalle(
   inst: Instalado | undefined,
   estado: EstadoVista,
   job?: Trabajo,
+  hayAnterior = false,
+  haySiguiente = false,
 ): string {
   const accent = colorCategoria(item.category);
   const disabled = estado.deshabilitado ? " disabled" : "";
@@ -166,7 +168,9 @@ export function detalle(
       <header class="detail-head">
         <div class="eyebrow">${esc(t("detail_eyebrow"))}</div>
         <div class="detail-nav">
-          <button class="btn-square" data-action="close-detail" title="${esc(t("close_detail"))}" aria-label="${esc(t("close_detail"))}">${icon("close")}</button>
+          <button class="btn-square" data-action="detail-nav" data-dir="prev" title="${esc(t("detail_prev"))}" aria-label="${esc(t("detail_prev"))}"${hayAnterior ? "" : " disabled"}>${icon("left", 15)}</button>
+          <button class="btn-square" data-action="detail-nav" data-dir="next" title="${esc(t("detail_next"))}" aria-label="${esc(t("detail_next"))}"${haySiguiente ? "" : " disabled"}>${icon("right", 15)}</button>
+          <button class="btn-square detail-close" data-action="close-detail" title="${esc(t("close_detail"))}" aria-label="${esc(t("close_detail"))}">${icon("close")}</button>
         </div>
         <div class="detail-identity">
           ${tile(item, 88)}

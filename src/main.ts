@@ -378,7 +378,7 @@ function renderContenido(): void {
   } else {
     html += `<div class="table">
       <div class="thead">
-        <span>${t("tab_catalog")}</span>
+        <span>${t("table_project")}</span>
         <span>${t("sort_state")}</span>
         <span class="th-ver">${t("detail_version")}</span>
         <span class="th-cat">${t("category_label")}</span>
@@ -397,7 +397,16 @@ function renderOverlays(): void {
   let html = "";
   const item = itemPorId(estado.seleccionado);
   if (item) {
-    html += htmlDetalle(item, estado.instalados[item.id], estadoDeItem(item), estado.trabajos[item.id]);
+    const lista = itemsVisibles();
+    const indice = lista.findIndex((i) => i.id === item.id);
+    html += htmlDetalle(
+      item,
+      estado.instalados[item.id],
+      estadoDeItem(item),
+      estado.trabajos[item.id],
+      indice > 0,
+      indice >= 0 && indice < lista.length - 1,
+    );
   }
   if (estado.mostrarAjustes) {
     html += htmlAjustes(estado.ajustes, estado.info, estado.catalogo, estado.actualizacionLauncher);
@@ -642,13 +651,34 @@ async function instalarLauncher(): Promise<void> {
 // Eventos
 // ---------------------------------------------------------------------------
 
+function cerrarDetalle(): void {
+  const id = estado.seleccionado;
+  estado.seleccionado = null;
+  renderOverlays();
+  if (!id) return;
+  requestAnimationFrame(() => {
+    contenido
+      .querySelector<HTMLElement>(`[data-action="detail"][data-id="${id}"]`)
+      ?.focus();
+  });
+}
+
+function navegarDetalle(dir: "prev" | "next"): void {
+  const lista = itemsVisibles();
+  const actual = lista.findIndex((i) => i.id === estado.seleccionado);
+  const destino = dir === "prev" ? actual - 1 : actual + 1;
+  if (actual < 0 || destino < 0 || destino >= lista.length) return;
+  estado.seleccionado = lista[destino].id;
+  renderOverlays();
+  requestAnimationFrame(() => overlay.querySelector<HTMLElement>(".detail-close")?.focus());
+}
+
 function manejarClick(e: MouseEvent): void {
   const target = e.target as HTMLElement;
 
   // Clic en el fondo de un overlay: se cierra ese overlay.
   if (target.classList.contains("scrim-detail")) {
-    estado.seleccionado = null;
-    renderOverlays();
+    cerrarDetalle();
     return;
   }
   if (target.classList.contains("scrim-settings")) {
@@ -718,12 +748,14 @@ function manejarClick(e: MouseEvent): void {
       if (item) {
         estado.seleccionado = item.id;
         renderOverlays();
-        requestAnimationFrame(() => overlay.querySelector<HTMLElement>(".scrim-detail .btn-square")?.focus());
+        requestAnimationFrame(() => overlay.querySelector<HTMLElement>(".detail-close")?.focus());
       }
       break;
+    case "detail-nav":
+      navegarDetalle(el.dataset.dir === "prev" ? "prev" : "next");
+      break;
     case "close-detail":
-      estado.seleccionado = null;
-      renderOverlays();
+      cerrarDetalle();
       break;
     case "primary": {
       if (!item) break;
@@ -775,10 +807,22 @@ function manejarTeclado(e: KeyboardEvent): void {
       estado.mostrarAjustes = false;
       renderOverlays();
     } else if (estado.seleccionado) {
-      estado.seleccionado = null;
-      renderOverlays();
+      cerrarDetalle();
     }
     return;
+  }
+
+  if (estado.seleccionado && !estado.mostrarAjustes && !estado.confirmacion) {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      navegarDetalle("prev");
+      return;
+    }
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      navegarDetalle("next");
+      return;
+    }
   }
 
   // Enter o espacio sobre una tarjeta abre el detalle.
