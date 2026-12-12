@@ -25,7 +25,21 @@ npm run dev          # interfaz en el navegador (datos de prueba)
 npm run build        # comprueba tipos y compila el frontend
 npx tauri dev        # aplicación de escritorio en modo desarrollo
 npx tauri build      # instalador NSIS de Windows
+npm run test:publish # pruebas del empaquetado y la firma del catálogo
 ```
+
+## Publicar un proyecto
+
+La guía completa está en [`GUIA-PUBLICACION.md`](GUIA-PUBLICACION.md). El resumen:
+
+1. Poné un `laucraft.json` en la carpeta del proyecto.
+2. Autenticá GitHub una vez con `gh auth login`.
+3. Probá con `node tools/laucraft.mjs publish <carpeta> --key <clave.pem> --dry-run`.
+4. Publicá con `node tools/laucraft.mjs publish <carpeta> --key <clave.pem>`.
+5. Actualizá el catálogo desde Laucraft.
+
+La herramienta crea un ZIP determinista, verifica el SHA-256, sube el Release, actualiza
+`catalog.json`, lo firma con Ed25519 y hace commit y push del repositorio del catálogo.
 
 ## Estructura
 
