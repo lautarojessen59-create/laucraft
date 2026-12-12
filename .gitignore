@@ -16,6 +16,9 @@ Thumbs.db
 # Material de estudio de la referencia: no se publica.
 referencia-artcraft/
 
+# Resúmenes internos de cada etapa: se guardan solo en la máquina.
+RESUMEN-ETAPA-*.md
+
 # Artefactos de prueba generados.
 fixtures/packages/
 fixtures/catalog.unsigned.json
@@ -23,6 +26,6 @@ fixtures/catalog.json
 fixtures/catalog.json.sig
 
 
-# Copias de cat�logo usadas en pruebas locales.
+# Copias de catálogo usadas en pruebas locales.
 fixtures/catalog-v1.0.json
 fixtures/catalog-v1.0.json.sig

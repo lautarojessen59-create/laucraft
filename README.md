@@ -46,9 +46,8 @@ La herramienta crea un ZIP determinista, verifica el SHA-256, sube el Release, a
 ```
 src/                 interfaz (vistas, componentes, i18n, estilos)
 src-tauri/           aplicación Tauri y comandos de Rust
-fixtures/            catálogo y paquetes de prueba
+fixtures/            proyectos de prueba para el catálogo
 tools/               utilidades de publicación
-referencia-artcraft/ guía de diseño y capturas de referencia
 ```
 
 ## Claves
