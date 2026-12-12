@@ -85,6 +85,23 @@ pub fn catalog_url() -> String {
         .unwrap_or_else(|| DEFAULT_CATALOG_URL.to_string())
 }
 
+/// Sello único para pedir el catálogo sin la caché del CDN.
+fn sello_cache() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("t={ms}")
+}
+
+fn con_sello(url: &str, sello: Option<&str>) -> String {
+    match sello {
+        None => url.to_string(),
+        Some(q) if url.contains('?') => format!("{url}&{q}"),
+        Some(q) => format!("{url}?{q}"),
+    }
+}
+
 pub fn cliente() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(concat!("Laucraft/", env!("CARGO_PKG_VERSION")))
@@ -95,10 +112,11 @@ pub fn cliente() -> Result<reqwest::Client, String> {
 }
 
 /// Descarga, verifica y valida el catálogo. Si no hay red, usa la copia local.
-pub async fn load(cliente: &reqwest::Client, _forzar: bool) -> Result<RespuestaCatalogo, String> {
+/// Con `forzar`, agrega un sello a la URL para evitar la caché del CDN de GitHub.
+pub async fn load(cliente: &reqwest::Client, forzar: bool) -> Result<RespuestaCatalogo, String> {
     let url = catalog_url();
 
-    match descargar(cliente, &url).await {
+    match descargar(cliente, &url, forzar).await {
         Ok((bytes, firma, catalogo)) => {
             if let Err(e) = guardar_copia(&bytes, &firma) {
                 // La copia es una comodidad: no invalida el catálogo ya verificado.
@@ -139,7 +157,7 @@ pub async fn item_para_instalar(
     }
 
     let url = catalog_url();
-    let (bytes, firma, catalogo) = descargar(cliente, &url).await?;
+    let (bytes, firma, catalogo) = descargar(cliente, &url, false).await?;
     let _ = guardar_copia(&bytes, &firma);
     catalogo
         .items
@@ -151,9 +169,11 @@ pub async fn item_para_instalar(
 async fn descargar(
     cliente: &reqwest::Client,
     url: &str,
+    forzar: bool,
 ) -> Result<(Vec<u8>, String, Catalogo), String> {
+    let sello = forzar.then(sello_cache);
     let respuesta = cliente
-        .get(url)
+        .get(con_sello(url, sello.as_deref()))
         .send()
         .await
         .map_err(|e| format!("error de red al pedir el catálogo: {e}"))?;
@@ -177,7 +197,7 @@ async fn descargar(
         return Err("el catálogo remoto es demasiado grande".to_string());
     }
 
-    let firma = descargar_firma(cliente, &format!("{url}.sig")).await?;
+    let firma = descargar_firma(cliente, &con_sello(&format!("{url}.sig"), sello.as_deref())).await?;
     verificar_firma(&bytes, &firma)?;
     let catalogo = parsear_y_validar(&bytes)?;
     Ok((bytes, firma, catalogo))
@@ -412,5 +432,20 @@ mod tests {
         assert!(!id_valido("../fuera"));
         assert!(!id_valido(".oculto"));
         assert!(!id_valido("con espacio"));
+    }
+
+    #[test]
+    fn agrega_el_sello_sin_romper_la_url() {
+        let base = "https://raw.githubusercontent.com/a/b/main/catalog.json";
+        assert_eq!(con_sello(base, None), base);
+        assert_eq!(con_sello(base, Some("t=123")), format!("{base}?t=123"));
+        assert_eq!(
+            con_sello(&format!("{base}.sig"), Some("t=9")),
+            format!("{base}.sig?t=9")
+        );
+        assert_eq!(
+            con_sello("https://x/catalog.json?ref=main", Some("t=1")),
+            "https://x/catalog.json?ref=main&t=1"
+        );
     }
 }

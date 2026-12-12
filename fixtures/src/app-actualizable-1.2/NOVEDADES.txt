@@ -1,0 +1,8 @@
+App Actualizable 1.2.0
+======================
+
+Cambios de esta version:
+
+- Agrega este archivo de novedades.
+- Corrige el texto de la ventana de bienvenida.
+- Mantiene el mismo nombre de archivo de apertura.

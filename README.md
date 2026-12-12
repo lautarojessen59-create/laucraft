@@ -42,6 +42,15 @@ La guía completa está en [`GUIA-PUBLICACION.md`](GUIA-PUBLICACION.md). El resu
 La herramienta crea un ZIP determinista, verifica el SHA-256, sube el Release, actualiza
 `catalog.json`, lo firma con Ed25519 y hace commit y push del repositorio del catálogo.
 
+## Publicar el launcher
+
+1. Subí el número de `version` en `package.json`, `src-tauri/Cargo.toml` y
+   `src-tauri/tauri.conf.json`.
+2. Compilá con `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+   apuntando a la clave del actualizador (fuera del repositorio).
+3. Generá `dist/latest.json` con `npm run latest-json`.
+4. Creá el Release `v<versión>` con el instalador NSIS, su archivo `.sig` y `latest.json`.
+
 ## Estructura
 
 ```

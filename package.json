@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "laucraft": "node tools/laucraft.mjs",
     "test:publish": "node --test tools/laucraft.test.mjs",
-    "fixtures": "node fixtures/build-fixtures.mjs"
+    "fixtures": "node fixtures/build-fixtures.mjs",
+    "latest-json": "node tools/latest-json.mjs"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.0.0",
