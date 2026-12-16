@@ -95,16 +95,16 @@ export function tarjeta(
       <div class="versions">${versiones(item, inst)}</div>
       <div class="card-top-right">
         ${nuevo ? badgeNuevo(item.id) : ""}
-        <span class="card-cat">${esc(nombreCategoria(item.category).toUpperCase())}</span>
+        <span class="card-cat">${esc(nombreCategoria(item.category))}</span>
       </div>
     </div>
     <div class="card-main" data-action="detail" data-id="${esc(item.id)}" tabindex="0" role="button" aria-label="${esc(t("details"))}: ${esc(item.name)}">
       <div class="card-body">
         <div class="card-head">
-          ${tile(item, 56)}
+          ${tile(item, 52)}
           <div class="card-titles">
             <h3>${esc(item.name)}</h3>
-            ${item.author ? `<span class="author">${esc(t("by_author", { author: item.author.toUpperCase() }))}</span>` : ""}
+            ${item.author ? `<span class="author">${esc(t("by_author", { author: item.author }))}</span>` : ""}
           </div>
         </div>
         <p class="card-desc">${esc(item.description)}</p>

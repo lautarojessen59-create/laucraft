@@ -292,68 +292,93 @@ function resumenNovedades(nuevos: number, actualizaciones: number): string {
 function crearShell(): void {
   raiz = document.getElementById("app") as HTMLElement;
   raiz.innerHTML = `<div class="window">
-    <header class="topbar" data-tauri-drag-region>
+    <aside class="sidebar" data-tauri-drag-region>
       <div class="brand" data-tauri-drag-region>
-        ${marcaLaucraft(26)}
-        <span class="wordmark" data-tauri-drag-region>LAUCRAFT</span>
+        <span class="brand-mark">${marcaLaucraft(34)}</span>
+        <span class="brand-text">
+          <span class="wordmark" data-tauri-drag-region>${t("app_name")}</span>
+          <span class="brand-sub" data-tauri-drag-region>${t("app_suite")}</span>
+        </span>
       </div>
-      <span class="top-divider"></span>
-      <span class="suite" data-tauri-drag-region>${t("app_suite")}</span>
-      <div class="top-actions">
-        <button class="iconbtn" data-action="refresh" title="${t("refresh")}" aria-label="${t("refresh")}">${icon("refresh")}</button>
-        <button class="iconbtn" data-action="settings" title="${t("settings")}" aria-label="${t("settings")}">${icon("settings")}</button>
-        <div class="wincontrols">
-          <button data-action="win-min" title="${t("minimize")}" aria-label="${t("minimize")}">${icon("minimize")}</button>
-          <button data-action="win-max" title="${t("maximize")}" aria-label="${t("maximize")}">${icon("maximize")}</button>
-          <button class="win-close" data-action="win-close" title="${t("close")}" aria-label="${t("close")}">${icon("close")}</button>
-        </div>
-      </div>
-    </header>
 
-    <div class="toolbar">
-      <div class="tabs" role="tablist">
-        <button class="tab" role="tab" data-action="tab" data-screen="biblioteca">${t("tab_library")} <span class="tabcount" data-count="biblioteca">0</span></button>
-        <button class="tab" role="tab" data-action="tab" data-screen="catalogo">${t("tab_catalog")} <span class="tabcount" data-count="catalogo">0</span></button>
+      <div class="search">
+        ${icon("search")}
+        <input id="search" type="search" placeholder="${t("search_placeholder")}" aria-label="${t("search_placeholder")}" autocomplete="off" spellcheck="false" />
       </div>
-      <div class="toolbar-right">
-        <button class="btn btn-outline update-all" data-action="update-all" hidden></button>
-        <label class="control">
-          <span>${t("sort_label")}</span>
-          <select id="sort" aria-label="${t("sort_label")}">
-            <option value="nombre">${t("sort_name")}</option>
-            <option value="recientes">${t("sort_recent")}</option>
-            <option value="estado">${t("sort_state")}</option>
-          </select>
-        </label>
-        <label class="control">
-          <span>${t("category_label")}</span>
-          <select id="category" aria-label="${t("category_label")}">
-            <option value="todas">${t("category_all")}</option>
-            <option value="app">${t("category_app")}</option>
-            <option value="mod">${t("category_mod")}</option>
-            <option value="herramienta">${t("category_tool")}</option>
-            <option value="config">${t("category_config")}</option>
-          </select>
-        </label>
-        <div class="search">
-          ${icon("search")}
-          <input id="search" type="search" placeholder="${t("search_placeholder")}" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="viewtoggle" role="group">
-          <button data-action="view" data-view="grid" title="${t("view_grid")}" aria-label="${t("view_grid")}">${icon("grid")}</button>
-          <button data-action="view" data-view="list" title="${t("view_list")}" aria-label="${t("view_list")}">${icon("list")}</button>
+
+      <nav class="nav" role="tablist" aria-orientation="vertical" aria-label="${t("app_name")}">
+        <button class="navbtn" role="tab" data-action="tab" data-screen="biblioteca">
+          ${icon("package", 17)}
+          <span>${t("tab_library")}</span>
+          <span class="nav-count" data-count="biblioteca">0</span>
+        </button>
+        <button class="navbtn" role="tab" data-action="tab" data-screen="catalogo">
+          ${icon("grid", 17)}
+          <span>${t("tab_catalog")}</span>
+          <span class="nav-count" data-count="catalogo">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button class="navbtn navbtn-quiet" data-action="settings" title="${t("settings")}" aria-label="${t("settings")}">
+          ${icon("settings", 17)}
+          <span>${t("settings")}</span>
+        </button>
+        <div class="side-meta">
+          <span class="side-status"><span class="dot" id="side-dot"></span><span id="status-source"></span></span>
         </div>
       </div>
+    </aside>
+
+    <div class="main">
+      <header class="titlebar" data-tauri-drag-region>
+        <h1 class="page-title" id="page-title" data-tauri-drag-region>${t("tab_library")}</h1>
+        <div class="titlebar-actions">
+          <button class="iconbtn" data-action="refresh" title="${t("refresh")}" aria-label="${t("refresh")}">${icon("refresh")}</button>
+          <div class="wincontrols">
+            <button data-action="win-min" title="${t("minimize")}" aria-label="${t("minimize")}">${icon("minimize")}</button>
+            <button data-action="win-max" title="${t("maximize")}" aria-label="${t("maximize")}">${icon("maximize")}</button>
+            <button class="win-close" data-action="win-close" title="${t("close")}" aria-label="${t("close")}">${icon("close")}</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="pagebar">
+        <p class="page-sub" id="page-sub"></p>
+        <div class="pagebar-actions">
+          <button class="btn btn-warn update-all" data-action="update-all" hidden></button>
+          <label class="control">
+            <span>${t("sort_label")}</span>
+            <select id="sort" aria-label="${t("sort_label")}">
+              <option value="nombre">${t("sort_name")}</option>
+              <option value="recientes">${t("sort_recent")}</option>
+              <option value="estado">${t("sort_state")}</option>
+            </select>
+          </label>
+          <label class="control">
+            <span>${t("category_label")}</span>
+            <select id="category" aria-label="${t("category_label")}">
+              <option value="todas">${t("category_all")}</option>
+              <option value="app">${t("category_app")}</option>
+              <option value="mod">${t("category_mod")}</option>
+              <option value="herramienta">${t("category_tool")}</option>
+              <option value="config">${t("category_config")}</option>
+            </select>
+          </label>
+          <div class="viewtoggle" role="group" aria-label="${t("view_grid")} / ${t("view_list")}">
+            <button data-action="view" data-view="grid" title="${t("view_grid")}" aria-label="${t("view_grid")}">${icon("grid")}</button>
+            <button data-action="view" data-view="list" title="${t("view_list")}" aria-label="${t("view_list")}">${icon("list")}</button>
+          </div>
+        </div>
+      </div>
+
+      <main class="content" id="content"></main>
+
+      <footer class="statusbar">
+        <span id="status-updated"></span>
+        <span class="status-right" id="status-version"></span>
+      </footer>
     </div>
-
-    <main class="content" id="content"></main>
-
-    <footer class="statusbar">
-      <span id="status-source"></span>
-      <span class="status-sep">·</span>
-      <span id="status-updated"></span>
-      <span class="status-right" id="status-version"></span>
-    </footer>
   </div>
   <div id="overlay"></div>
   <div id="toasts" aria-live="polite"></div>`;
@@ -427,6 +452,30 @@ function renderBarra(): void {
   const countC = document.querySelector('[data-count="catalogo"]');
   if (countB) countB.textContent = String(Object.keys(estado.instalados).length);
   if (countC) countC.textContent = String(estado.catalogo?.catalog.items.length ?? 0);
+
+  const titulo = document.getElementById("page-title");
+  if (titulo) {
+    titulo.textContent = estado.pantalla === "biblioteca" ? t("tab_library") : t("tab_catalog");
+  }
+
+  const sub = document.getElementById("page-sub");
+  if (sub) {
+    sub.textContent =
+      estado.pantalla === "biblioteca" ? t("page_sub_library") : t("page_sub_catalog");
+  }
+
+  const punto = document.getElementById("side-dot");
+  if (punto) {
+    punto.className = `dot ${
+      estado.chequeando
+        ? "dot-busy"
+        : estado.catalogo?.offline
+          ? "dot-warn"
+          : estado.catalogo
+            ? "dot-good"
+            : ""
+    }`;
+  }
 
   const btnTodo = document.querySelector(".update-all") as HTMLButtonElement | null;
   const n = actualizaciones().length;
