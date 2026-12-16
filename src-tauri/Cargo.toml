@@ -1,6 +1,6 @@
 [package]
 name = "laucraft"
-version = "0.2.0"
+version = "0.2.1"
 description = "Laucraft, el launcher de proyectos del equipo"
 authors = ["Laucraft"]
 edition = "2021"

@@ -9,6 +9,8 @@ const es = {
   page_sub_library: "Tus proyectos instalados, listos para abrir.",
   page_sub_catalog: "Todo lo que podés sumar a tu launcher.",
   search_placeholder: "Buscar en el catálogo",
+  sidebar_collapse: "Ocultar la barra lateral",
+  sidebar_expand: "Mostrar la barra lateral",
   sort_label: "ORDENAR",
   sort_name: "Nombre (A–Z)",
   sort_recent: "Más recientes",

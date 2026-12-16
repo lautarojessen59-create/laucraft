@@ -289,16 +289,49 @@ function resumenNovedades(nuevos: number, actualizaciones: number): string {
 // Shell
 // ---------------------------------------------------------------------------
 
+function railGuardado(): boolean {
+  try {
+    return localStorage.getItem("laucraft.rail") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function aplicarRail(rail: boolean): void {
+  raiz.classList.toggle("rail", rail);
+  const boton = document.getElementById("rail-toggle");
+  if (!boton) return;
+  const etiqueta = rail ? t("sidebar_expand") : t("sidebar_collapse");
+  boton.setAttribute("aria-expanded", String(!rail));
+  boton.title = etiqueta;
+  boton.setAttribute("aria-label", etiqueta);
+  boton.innerHTML = icon(rail ? "right" : "left", 16);
+}
+
+function alternarRail(): void {
+  const rail = !raiz.classList.contains("rail");
+  aplicarRail(rail);
+  try {
+    localStorage.setItem("laucraft.rail", rail ? "1" : "0");
+  } catch {
+    // sin persistencia: se mantiene durante la sesión.
+  }
+  if (!rail) requestAnimationFrame(() => document.getElementById("search")?.focus());
+}
+
 function crearShell(): void {
   raiz = document.getElementById("app") as HTMLElement;
   raiz.innerHTML = `<div class="window">
-    <aside class="sidebar" data-tauri-drag-region>
-      <div class="brand" data-tauri-drag-region>
-        <span class="brand-mark">${marcaLaucraft(34)}</span>
-        <span class="brand-text">
-          <span class="wordmark" data-tauri-drag-region>${t("app_name")}</span>
-          <span class="brand-sub" data-tauri-drag-region>${t("app_suite")}</span>
-        </span>
+    <aside class="sidebar" id="sidebar" data-tauri-drag-region>
+      <div class="side-head">
+        <div class="brand" data-tauri-drag-region>
+          <span class="brand-mark">${marcaLaucraft(34)}</span>
+          <span class="brand-text">
+            <span class="wordmark" data-tauri-drag-region>${t("app_name")}</span>
+            <span class="brand-sub" data-tauri-drag-region>${t("app_suite")}</span>
+          </span>
+        </div>
+        <button class="railbtn" id="rail-toggle" data-action="toggle-sidebar" title="${t("sidebar_collapse")}" aria-label="${t("sidebar_collapse")}" aria-expanded="true" aria-controls="sidebar">${icon("left", 16)}</button>
       </div>
 
       <div class="search">
@@ -306,13 +339,15 @@ function crearShell(): void {
         <input id="search" type="search" placeholder="${t("search_placeholder")}" aria-label="${t("search_placeholder")}" autocomplete="off" spellcheck="false" />
       </div>
 
+      <button class="railbtn railbtn-search" data-action="expand-search" title="${t("search_placeholder")}" aria-label="${t("search_placeholder")}">${icon("search", 17)}</button>
+
       <nav class="nav" role="tablist" aria-orientation="vertical" aria-label="${t("app_name")}">
-        <button class="navbtn" role="tab" data-action="tab" data-screen="biblioteca">
+        <button class="navbtn" role="tab" data-action="tab" data-screen="biblioteca" aria-label="${t("tab_library")}" title="${t("tab_library")}">
           ${icon("package", 17)}
           <span>${t("tab_library")}</span>
           <span class="nav-count" data-count="biblioteca">0</span>
         </button>
-        <button class="navbtn" role="tab" data-action="tab" data-screen="catalogo">
+        <button class="navbtn" role="tab" data-action="tab" data-screen="catalogo" aria-label="${t("tab_catalog")}" title="${t("tab_catalog")}">
           ${icon("grid", 17)}
           <span>${t("tab_catalog")}</span>
           <span class="nav-count" data-count="catalogo">0</span>
@@ -386,6 +421,8 @@ function crearShell(): void {
   contenido = $("#content");
   overlay = $("#overlay");
   toasts = $("#toasts");
+
+  aplicarRail(railGuardado());
 
   $("#search").addEventListener("input", (e) => {
     estado.busqueda = (e.target as HTMLInputElement).value;
@@ -638,7 +675,7 @@ function renderStatus(): void {
   const updated = document.getElementById("status-updated");
   const version = document.getElementById("status-version");
   if (source) {
-    source.textContent = !estado.catalogo
+    const texto = !estado.catalogo
       ? ""
       : estado.catalogo.offline
         ? t("status_bar_source_offline")
@@ -647,6 +684,12 @@ function renderStatus(): void {
           : estado.catalogo.source === "cache"
             ? t("status_bar_source_cache")
             : t("status_bar_source_remote");
+    source.textContent = texto;
+    const contenedor = source.parentElement;
+    if (contenedor) {
+      if (texto) contenedor.title = texto;
+      else contenedor.removeAttribute("title");
+    }
   }
   if (updated) {
     const fecha = estado.catalogo?.checked_at ?? estado.catalogo?.fetched_at;
@@ -1159,6 +1202,13 @@ function manejarClick(e: MouseEvent): void {
       renderContenido();
       break;
     }
+    case "toggle-sidebar":
+      alternarRail();
+      break;
+    case "expand-search":
+      if (raiz.classList.contains("rail")) alternarRail();
+      requestAnimationFrame(() => document.getElementById("search")?.focus());
+      break;
     case "refresh":
     case "check-catalog":
       void refrescarCatalogo(true);

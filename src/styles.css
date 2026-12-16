@@ -134,6 +134,7 @@ input:focus-visible,
   min-height: 0;
   padding: 8px;
   background: var(--bg);
+  transition: grid-template-columns 180ms var(--ease);
 }
 
 /* ---------------------------------------------------------------- sidebar */
@@ -313,6 +314,119 @@ input:focus-visible,
 .side-status > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ----------------------------------------------- barra lateral colapsable */
+
+.side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.side-head .brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.railbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  margin-left: auto;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--faint);
+  transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.railbtn:hover {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.railbtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.railbtn-search {
+  display: none;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  margin: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+
+.railbtn-search:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+}
+
+.rail .window {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.rail .sidebar {
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+}
+
+.rail .side-head {
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.rail .brand {
+  justify-content: center;
+  padding: 0 0 2px;
+}
+
+.rail .brand-text,
+.rail .search,
+.rail .navbtn > span:not(.nav-count),
+.rail .nav-count,
+.rail .side-status > span:last-child {
+  display: none;
+}
+
+.rail .nav,
+.rail .sidebar-foot {
+  width: 100%;
+  align-items: center;
+}
+
+.rail .navbtn {
+  width: 44px;
+  justify-content: center;
+  padding: 0;
+}
+
+.rail .railbtn {
+  margin: 0;
+}
+
+.rail .railbtn-search {
+  display: inline-flex;
+}
+
+.rail .side-meta {
+  align-items: center;
+  padding: 8px 0 0;
+}
+
+.rail .side-status {
+  justify-content: center;
 }
 
 .dot {
@@ -1999,6 +2113,10 @@ select:hover {
   .sidebar-foot {
     width: 100%;
     align-items: center;
+  }
+  .railbtn,
+  .rail .railbtn-search {
+    display: none;
   }
   .grid {
     grid-template-columns: minmax(0, 1fr);

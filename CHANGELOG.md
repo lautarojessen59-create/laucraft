@@ -1,5 +1,13 @@
 # Historial de cambios
 
+## 0.2.1 — 16 de diciembre de 2026
+
+- La barra lateral se puede colapsar con el botón de la esquina de la marca y volver a
+  mostrar con el mismo botón. El estado queda recordado entre aperturas.
+- Colapsada quedan el logo, un botón de búsqueda, los íconos de Biblioteca y Catálogo (con el
+  activo resaltado), Ajustes y el punto de estado del catálogo.
+- Al pasar el mouse por el punto de estado se ve el origen del catálogo.
+
 ## 0.2.0 — 16 de diciembre de 2026
 
 - Rediseño visual completo: barra lateral de navegación, panel principal flotante y esquinas
