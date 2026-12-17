@@ -724,6 +724,20 @@ pub fn volver_atras(id: &str) -> Result<String, String> {
     Ok(version_anterior)
 }
 
+/// `canonicalize()` devuelve rutas verbatim (`\\?\C:\...`) en Windows.
+/// `cmd.exe` no entiende ese prefijo y falla sin mostrar nada; para lanzar
+/// procesos hay que usar la ruta normal.
+fn ruta_sin_verbatim(ruta: &Path) -> PathBuf {
+    let texto = ruta.to_string_lossy();
+    if let Some(resto) = texto.strip_prefix("\\\\?\\UNC\\") {
+        PathBuf::from(format!("\\\\{resto}"))
+    } else if let Some(resto) = texto.strip_prefix("\\\\?\\") {
+        PathBuf::from(resto)
+    } else {
+        ruta.to_path_buf()
+    }
+}
+
 pub fn lanzar(app: &AppHandle, id: &str) -> Result<(), String> {
     let mapa = leer_instalados()?;
     let instalado = mapa
@@ -745,12 +759,14 @@ pub fn lanzar(app: &AppHandle, id: &str) -> Result<(), String> {
     if !programa.starts_with(&raiz) {
         return Err("El programa del proyecto apunta fuera de su carpeta.".to_string());
     }
+    let raiz_real = ruta_sin_verbatim(&raiz);
+    let programa_real = ruta_sin_verbatim(&programa);
 
     let datos = paths::item_data_dir(id);
     std::fs::create_dir_all(&datos)
         .map_err(|e| format!("No se pudo preparar la carpeta de datos: {e}"))?;
 
-    let extension = programa
+    let extension = programa_real
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
@@ -758,18 +774,18 @@ pub fn lanzar(app: &AppHandle, id: &str) -> Result<(), String> {
     if matches!(extension.as_str(), "exe" | "bat" | "cmd" | "ps1") {
         let mut comando = if extension == "bat" || extension == "cmd" {
             let mut c = Command::new("cmd");
-            c.arg("/C").arg(&programa);
+            c.arg("/C").arg(&programa_real);
             c
         } else if extension == "ps1" {
             let mut c = Command::new("powershell");
             c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-                .arg(&programa);
+                .arg(&programa_real);
             c
         } else {
-            Command::new(&programa)
+            Command::new(&programa_real)
         };
         comando
-            .current_dir(&raiz)
+            .current_dir(&raiz_real)
             .env("LAUCRAFT_DATA_DIR", &datos)
             .env("LAUCRAFT_ITEM_ID", id);
         #[cfg(windows)]
@@ -1336,15 +1352,16 @@ mod tests {
             );
         }
 
-        // Al terminar los procesos, la carpeta deja de estar en uso.
-        for p in &encontrados {
-            assert!(terminar_proceso(p.pid), "no se pudo terminar {}", p.pid);
-        }
+        // Al terminar los procesos, la carpeta deja de estar en uso. Se repite
+        // por si cmd alcanzó a lanzar un hijo (ping) con la carpeta como CWD.
         let mut restantes = Vec::new();
         for _ in 0..30 {
             restantes = procesos_bajo(&carpeta).unwrap_or_default();
             if restantes.is_empty() {
                 break;
+            }
+            for p in &restantes {
+                terminar_proceso(p.pid);
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -1356,6 +1373,52 @@ mod tests {
             let _ = h.kill();
             let _ = h.wait();
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn quita_el_prefijo_verbatim_de_windows() {
+        assert_eq!(
+            ruta_sin_verbatim(Path::new(r"\\?\C:\Users\Admin\Laucraft\apps\x.cmd")),
+            PathBuf::from(r"C:\Users\Admin\Laucraft\apps\x.cmd")
+        );
+        assert_eq!(
+            ruta_sin_verbatim(Path::new(r"\\?\UNC\servidor\recurso\x.cmd")),
+            PathBuf::from(r"\\servidor\recurso\x.cmd")
+        );
+        assert_eq!(
+            ruta_sin_verbatim(Path::new(r"C:\normal\x.cmd")),
+            PathBuf::from(r"C:\normal\x.cmd")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lanza_un_cmd_con_la_ruta_normal_y_espacios() {
+        let base = std::env::temp_dir().join(format!("laucraft lanzar {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let script = base.join("hola.cmd");
+        std::fs::write(
+            &script,
+            "@echo off\r\necho hola> \"%~dp0salida.txt\"\r\nexit /b 0\r\n",
+        )
+        .unwrap();
+        let raiz = base.canonicalize().unwrap();
+        let programa = script.canonicalize().unwrap();
+        let estado = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg(ruta_sin_verbatim(&programa))
+            .current_dir(ruta_sin_verbatim(&raiz))
+            .status()
+            .unwrap();
+        assert!(estado.success(), "cmd terminó con {estado:?}");
+        assert_eq!(
+            std::fs::read_to_string(base.join("salida.txt"))
+                .unwrap()
+                .trim(),
+            "hola"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }

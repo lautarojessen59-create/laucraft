@@ -1,5 +1,12 @@
 # Historial de cambios
 
+## 0.2.3 — 17 de diciembre de 2026
+
+- Corrige el botón «Abrir» de los proyectos que se inician con scripts `.bat`, `.cmd` o
+  `.ps1` (por ejemplo OpenCode Dictado): Windows no aceptaba la ruta con prefijo `\\?\`
+  que se le pasaba a `cmd.exe`, el proceso terminaba al instante y el launcher no mostraba
+  nada. Ahora se lanza con la ruta normal y el script abre su ventana correctamente.
+
 ## 0.2.2 — 17 de diciembre de 2026
 
 - Corrige las instalaciones, actualizaciones, vueltas atrás y desinstalaciones que fallaban
