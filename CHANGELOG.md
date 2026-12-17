@@ -1,5 +1,22 @@
 # Historial de cambios
 
+## 0.2.2 — 17 de diciembre de 2026
+
+- Corrige las instalaciones, actualizaciones, vueltas atrás y desinstalaciones que fallaban
+  con «El proceso no tiene acceso al archivo porque está siendo utilizado por otro proceso»
+  (os error 32). Ahora también se detectan los procesos que tienen la carpeta del proyecto
+  como directorio de trabajo (terminales, Node, Python y otras herramientas abiertas dentro),
+  no solo los que ejecutan un programa desde ahí.
+- Si la carpeta está en uso, el diálogo lista todos los procesos y, al confirmar, los cierra
+  y espera a que Windows suelte la carpeta antes de reintentar. Desinstalar ahora usa el
+  mismo diálogo de «cerrar y continuar».
+- Los renombres y borrados reintentan unos segundos ante bloqueos transitorios (antivirus,
+  indexador o procesos que acaban de terminar).
+- La detección de procesos ya no depende de PowerShell: se hace de forma nativa, más rápido
+  y sin ventanas ni políticas de scripts.
+- Al desinstalar se comprueba primero si el proyecto está abierto para no dejar la
+  instalación a medias.
+
 ## 0.2.1 — 16 de diciembre de 2026
 
 - La barra lateral se puede colapsar con el botón de la esquina de la marca y volver a

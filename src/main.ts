@@ -894,12 +894,13 @@ async function instalar(
       estado.confirmacion = {
         titulo: t("in_use_title", { name: item.name }),
         texto: t("in_use_text", { apps: nombres.join(", ") }),
+        detalle: t("in_use_detail"),
         boton: t("in_use_button"),
         peligro: true,
         alConfirmar: async () => {
           try {
             await api.closeItem(item.id);
-            await new Promise((r) => setTimeout(r, 900));
+            await new Promise((r) => setTimeout(r, 500));
             await instalar(item, confirmScripts, silencioso);
           } catch (err) {
             toast(t("in_use_error", { error: errorTexto(err) }), "error");
@@ -954,6 +955,46 @@ async function abrirDatos(item: ItemCatalogo): Promise<void> {
   }
 }
 
+async function desinstalarAhora(item: ItemCatalogo): Promise<void> {
+  try {
+    await api.uninstallItem(item.id);
+    await actualizarInstalados();
+    estado.seleccionado = null;
+    toast(t("uninstalled_ok", { name: item.name }), "ok");
+    renderTodo();
+  } catch (e) {
+    const mensaje = errorTexto(e);
+    if (mensaje.startsWith("EN_USO:")) {
+      const nombres = mensaje.slice("EN_USO:".length).split(",").filter(Boolean);
+      estado.confirmacion = {
+        titulo: t("in_use_title", { name: item.name }),
+        texto: t("in_use_delete_text", { apps: nombres.join(", ") }),
+        detalle: t("in_use_detail"),
+        boton: t("in_use_delete_button"),
+        peligro: true,
+        alConfirmar: async () => {
+          try {
+            await api.closeItem(item.id);
+            await new Promise((r) => setTimeout(r, 500));
+          } catch (err) {
+            toast(t("in_use_error", { error: errorTexto(err) }), "error");
+            renderTodo();
+            return;
+          }
+          await desinstalarAhora(item);
+        },
+      };
+      renderTodo();
+      requestAnimationFrame(() => {
+        overlay.querySelector<HTMLElement>('[data-action="confirm-cancel"]')?.focus();
+      });
+      return;
+    }
+    toast(t("uninstall_error", { name: item.name, error: mensaje }), "error");
+    renderTodo();
+  }
+}
+
 function pedirDesinstalar(item: ItemCatalogo): void {
   pedirConfirmacion({
     titulo: t("confirm_uninstall_title", { name: item.name }),
@@ -962,15 +1003,7 @@ function pedirDesinstalar(item: ItemCatalogo): void {
     boton: t("confirm_uninstall_button"),
     peligro: true,
     alConfirmar: async () => {
-      try {
-        await api.uninstallItem(item.id);
-        await actualizarInstalados();
-        estado.seleccionado = null;
-        toast(t("uninstalled_ok", { name: item.name }), "ok");
-      } catch (e) {
-        toast(t("uninstall_error", { name: item.name, error: errorTexto(e) }), "error");
-      }
-      renderTodo();
+      await desinstalarAhora(item);
     },
   });
 }
@@ -994,12 +1027,13 @@ function pedirVolver(item: ItemCatalogo): void {
           estado.confirmacion = {
             titulo: t("in_use_title", { name: item.name }),
             texto: t("in_use_text", { apps: nombres.join(", ") }),
+            detalle: t("in_use_detail"),
             boton: t("in_use_button"),
             peligro: true,
             alConfirmar: async () => {
               try {
                 await api.closeItem(item.id);
-                await new Promise((r) => setTimeout(r, 900));
+                await new Promise((r) => setTimeout(r, 500));
                 const version = await api.rollbackItem(item.id);
                 await actualizarInstalados();
                 toast(t("rollback_ok", { name: item.name, version }), "ok");
